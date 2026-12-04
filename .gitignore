@@ -51,6 +51,7 @@ submission_eaai/
 # ==============================================================================
 # LaTeX Temporary / Build Artifacts (Keep main.tex, main.pdf, IEEEtran.cls, references.bib)
 # ==============================================================================
+cache_artifacts/
 paper/*.spl
 paper/*.aux
 paper/*.bbl
