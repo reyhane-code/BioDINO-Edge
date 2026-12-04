@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-03",
+  "dataset": "PlantDoc 5-way 5-shot (working 2,668/252 split via manifest)",
+  "protocol": {
+    "n_way": 5,
+    "k_shot": 5,
+    "n_episodes": 50,
+    "n_views": 8,
+    "seed": 42,
+    "scale": 20.0,
+    "w_lda": 0.75,
+    "w_text": 0.2,
+    "support_weight": 1,
+    "max_anchors": 2,
+    "conf_threshold": null,
+    "providers": "CPUExecutionProvider",
+    "n_classes": 27,
+    "n_query": 252
+  },
+  "plantdoc_5way": {
+    "fp32": {
+      "tier1": {
+        "accuracy": 75.3770882786915,
+        "accuracy_std": 11.922002232881974,
+        "macro_f1": 74.15714995010337,
+        "macro_f1_std": 12.01445139614104
+      },
+      "bioclip_only": {
+        "accuracy": 84.26397282952476,
+        "accuracy_std": 11.265519192120479,
+        "macro_f1": 83.83089596212857,
+        "macro_f1_std": 11.485668887214342
+      },
+      "fisher": {
+        "accuracy": 82.60111712447193,
+        "accuracy_std": 10.72219624781791,
+        "macro_f1": 82.1650581382096,
+        "macro_f1_std": 10.706407743650646
+      },
+      "transductive": {
+        "accuracy": 85.70839872304155,
+        "accuracy_std": 10.51924741265165,
+        "macro_f1": 85.25167079595519,
+        "macro_f1_std": 10.69154252904313
+      },
+      "cascaded": {
+        "accuracy": 83.68114960545253,
+        "accuracy_std": 10.75052747662786,
+        "macro_f1": 83.14291851460698,
+        "macro_f1_std": 10.913016727019906
+      },
+      "fast_exit_pct": {
+        "mean": 62.05717418079681,
+        "std": 17.171836768949756
+      },
+      "stream_latency_ms": 99.52131576303343,
+      "stream_fps": 10.048098664421435
+    },
+    "int8": {
+      "tier1": {
+        "accuracy": 74.8696819563437,
+        "accuracy_std": 12.076235007880143,
+        "macro_f1": 73.67909515557493,
+        "macro_f1_std": 12.322644091022992
+      },
+      "bioclip_only": {
+        "accuracy": 84.20426110258893,
+        "accuracy_std": 10.717674091003701,
+        "macro_f1": 83.83122903736859,
+        "macro_f1_std": 10.590290474849017
+      },
+      "fisher": {
+        "accuracy": 82.16014881657793,
+        "accuracy_std": 11.347865650498196,
+        "macro_f1": 81.73617739953265,
+        "macro_f1_std": 11.35818842628724
+      },
+      "transductive": {
+        "accuracy": 85.01205936544672,
+        "accuracy_std": 10.76942110489569,
+        "macro_f1": 84.52454292687811,
+        "macro_f1_std": 10.79830164039195
+      },
+      "cascaded": {
+        "accuracy": 83.15959774855351,
+        "accuracy_std": 10.458213880820582,
+        "macro_f1": 82.5725039374616,
+        "macro_f1_std": 10.51035915010253
+      },
+      "fast_exit_pct": {
+        "mean": 59.81094089445566,
+        "std": 17.76338369585692
+      },
+      "stream_latency_ms": 101.87402050714715,
+      "stream_fps": 9.816045298122333
+    }
+  },
+  "delta_int8_minus_fp32_pp": {
+    "tier1": -0.5074063223478049,
+    "bioclip_only": -0.05971172693583071,
+    "fisher": -0.4409683078939963,
+    "transductive": -0.6963393575948373,
+    "cascaded": -0.5215518568990234
+  }
+}

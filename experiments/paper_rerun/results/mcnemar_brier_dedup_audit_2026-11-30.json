@@ -1,0 +1,124 @@
+{
+  "date": "2026-11-30",
+  "plantvillage_mcnemar_sign_brier": {
+    "canonical_ind_acc": 96.2165058949625,
+    "canonical_trans_acc": 97.98499464094319,
+    "mcnemar_ind_vs_trans": {
+      "n_queries": 9330,
+      "both_correct_n11": 8923,
+      "both_wrong_n00": 134,
+      "a_right_b_wrong_n10": 54,
+      "a_wrong_b_right_n01": 219,
+      "discordant": 273,
+      "chi2_uncorrected": 99.72527472527473,
+      "p_chi2_uncorrected": 1.7507268781055486e-23,
+      "chi2_edwards": 98.52014652014653,
+      "p_chi2_edwards": 3.2173476685533713e-23,
+      "p_exact_binomial": 9.747041803571151e-25
+    },
+    "binomial_sign_tests": {
+      "pv_30ep": {
+        "wins": 30,
+        "losses": 0,
+        "ties": 0,
+        "p_value": 1.862645149230957e-09
+      },
+      "pd_50ep_consistent": {
+        "wins": 46,
+        "losses": 3,
+        "ties": 1,
+        "p_value": 6.981082378842984e-11
+      }
+    },
+    "brier_plantvillage": {
+      "tier1_raw": 0.343621329850314,
+      "tier1_ts_heldout": 0.19367567888574266,
+      "tier1_ts_full": 0.18914002756975604,
+      "tier1_T_fitted": 0.2677290810564556,
+      "tier2_inductive": 0.11135275576230905,
+      "tier2_refined_raw": 0.08488332004686548,
+      "tier2_refined_T0.50_full": 0.03974484941412924,
+      "tier2_refined_T0.50_heldout": 0.04194412775720275
+    }
+  },
+  "plantdoc_5way_brier": {
+    "fixed_seed42_pool": {
+      "static_blend": {
+        "mean": 0.22862921734901062,
+        "std": 0.12421887063265671
+      },
+      "fisher_inductive": {
+        "mean": 0.28294259679034256,
+        "std": 0.1702829659185139
+      },
+      "fisher_trans_w1": {
+        "mean": 0.25679834259790174,
+        "std": 0.18272490300992789
+      },
+      "cascaded_w1": {
+        "mean": 0.28784106432492335,
+        "std": 0.18667024649077596
+      },
+      "fisher_trans_w2": {
+        "mean": 0.2620144864702081,
+        "std": 0.18508652051359542
+      }
+    },
+    "fresh_support_draw": {
+      "static_blend": {
+        "mean": 0.2215077241340456,
+        "std": 0.13279422212818895
+      },
+      "fisher_inductive": {
+        "mean": 0.26024518140042346,
+        "std": 0.1675975212780886
+      },
+      "fisher_trans_w1": {
+        "mean": 0.24141817695073503,
+        "std": 0.16605313290716037
+      },
+      "cascaded_w1": {
+        "mean": 0.25952837248672855,
+        "std": 0.16512881342266794
+      },
+      "fisher_trans_w2": {
+        "mean": 0.2455754875561472,
+        "std": 0.1650590524218515
+      }
+    }
+  },
+  "plantdoc_27way_dedup_seed42": {
+    "n_test_duplicates": 6,
+    "duplicate_paths": [
+      "test\\Blueberry_leaf\\test_Blueberry leaf_3.jpg",
+      "test\\Corn_Gray_leaf_spot\\test_Corn Gray leaf spot_4.jpg",
+      "test\\Corn_leaf_blight\\test_Corn leaf blight_4.jpg",
+      "test\\Corn_leaf_blight\\test_Corn leaf blight_5.jpg",
+      "test\\Potato_leaf_late_blight\\test_Potato leaf late blight_5.jpg",
+      "test\\Tomato_leaf_bacterial_spot\\test_Tomato leaf bacterial spot_1.jpg"
+    ],
+    "duplicates_in_135_support": [],
+    "full_252": {
+      "n_queries": 252,
+      "static_blend_acc": 52.38095238095239,
+      "static_blend_correct": 132,
+      "fisher_inductive_acc": 51.587301587301596,
+      "fisher_inductive_correct": 130,
+      "fisher_transductive_acc": 55.55555555555556,
+      "fisher_transductive_correct": 140,
+      "fisher_transductive_f1": 55.92316749201688
+    },
+    "sanitized_246": {
+      "n_queries": 246,
+      "static_blend_acc": 52.4390243902439,
+      "static_blend_correct": 129,
+      "fisher_inductive_acc": 52.4390243902439,
+      "fisher_inductive_correct": 129,
+      "fisher_transductive_acc": 56.50406504065041,
+      "fisher_transductive_correct": 139,
+      "fisher_transductive_f1": 56.24233125612733
+    },
+    "delta_transductive_pp": 0.9485094850948528
+  },
+  "runtime_seconds": 133.6
+}
