@@ -46,7 +46,7 @@ from pipeline.taxonomic_prompts import (  # noqa: E402
     PLANTVILLAGE_TAXONOMIC_PROMPTS as PV_PROMPTS,
 )
 from run_cascade_b070_matched import PD_HEALTHY_NAMES, eval_episode, species_of  # noqa: E402
-from run_plantdoc_5way_11way import summarize_episodes  # noqa: E402
+from run_plantdoc_5way_50ep_comparison import summarize_episodes  # noqa: E402
 
 OUT_DIR = HERE / "results"
 CACHE_DIR = OUT_DIR / "onnx_feature_cache"
@@ -246,7 +246,7 @@ def main():
     bio_aug = R.aug_pipeline(*R.norm_stats(bioclip_tf))
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUT_DIR / "quantization_split_mahal_b070_2026-12-06.json"
+    out_path = OUT_DIR / "plantvillage_fp32_int8_quantization_audit.json"
     payload = json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else {}
     payload["date"] = "2026-12-06"
     payload["dataset"] = "plantdoc-official + plantvillage"

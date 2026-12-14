@@ -7,7 +7,7 @@ Protocol matches Table 6/7 of the manuscript:
   support: random.Random(42) tri-stream, 5 fresh leaves/class per episode,
   eval: w_sup=1, max_anchors=2, conf_threshold=None (field protocol).
 
-Output: experiments/quantization_accuracy/results/quantization_split_mahal_b070_fresh.json
+Output: experiments/quantization_accuracy/results/plantdoc_fresh_support_quantization_audit.json
 """
 
 import json
@@ -35,7 +35,7 @@ from run_split_mahal_quantization import (  # noqa: E402
     summarize_delta,
 )
 from run_cascade_b070_matched import PD_HEALTHY_NAMES, eval_episode, species_of  # noqa: E402
-from run_plantdoc_5way_11way import summarize_episodes  # noqa: E402
+from run_plantdoc_5way_50ep_comparison import summarize_episodes  # noqa: E402
 from pipeline.taxonomic_prompts import PLANTDOC_TAXONOMIC_PROMPTS as PD_PROMPTS  # noqa: E402
 
 OUT_DIR = HERE / "results"
@@ -158,7 +158,7 @@ def main():
         out["pd_official_5way_fresh"]["fp32"], out["pd_official_5way_fresh"]["int8"]
     )
 
-    out_path = OUT_DIR / "quantization_split_mahal_b070_fresh.json"
+    out_path = OUT_DIR / "plantdoc_fresh_support_quantization_audit.json"
     payload = json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else {}
     payload.update(out)
     payload["date"] = "2026-12-10"

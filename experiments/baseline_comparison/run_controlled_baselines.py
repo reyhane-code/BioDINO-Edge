@@ -10,7 +10,7 @@ support/query splits, seeds, K-shot, and evaluation protocol as BioDINO-Edge.
 Two regimes on the PlantVillage 11-class novel subset (9,385 images):
   R1. 11-class simultaneous, 30 Monte-Carlo episodes (canonical: seed 42+ep*17,
       K=5 support/class, query = all remaining class images). This is the exact
-      protocol of run_routing_validation.py / run_transductive_validation.py.
+      protocol of run_routing_and_calibration_validation.py / run_transductive_validation.py.
   R2. 5-way K-shot episodic sweep (K=1,5,10,15), 50 episodes each (seed 42,
       sample 5 classes/episode, K support/class, query = all remaining images of
       the sampled classes). This matches the standard N-way K-shot regimes used
@@ -361,7 +361,7 @@ def main():
         k_grid=K_GRID,
         runtime_seconds=round(time.time() - t0, 1),
     )
-    out = HERE / "controlled_baseline_results_2026-12-06.json"
+    out = HERE / "plantvillage_singleview_baselines.json"
     with open(out, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     print(f"[OK] wrote {out} ({time.time()-t0:.1f}s total)", flush=True)

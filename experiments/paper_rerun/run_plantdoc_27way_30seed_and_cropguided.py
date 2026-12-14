@@ -9,7 +9,7 @@ Uses:
   - cache_artifacts/biodino_mobile_int8.onnx & biodino_companion_int8.onnx (for INT8/8-view
     verification of hierarchical MoE / crop-guided mode)
 
-Outputs: experiments/paper_rerun/results/plantdoc_27way_30seed_and_cropguided_2026-12-06.json
+Outputs: experiments/paper_rerun/results/plantdoc_27way_30seed_cropguided_dedup.json
 """
 
 import csv
@@ -54,7 +54,7 @@ from pipeline.data_engine import (  # noqa: E402
 import open_clip  # noqa: E402
 import run_quantization_accuracy as R  # noqa: E402
 
-OUT_PATH = Path(__file__).resolve().parent / "results" / "plantdoc_27way_30seed_and_cropguided_2026-12-06.json"
+OUT_PATH = Path(__file__).resolve().parent / "results" / "plantdoc_27way_30seed_cropguided_dedup.json"
 PD_OFFICIAL_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
 PD_CACHE = ROOT / "cache_artifacts" / "pd_official_8view_embeddings.pt"
 PV_CACHE = ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"

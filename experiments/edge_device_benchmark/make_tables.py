@@ -3,7 +3,7 @@
 Generate LaTeX tables from an on-device BioDINO-Edge benchmark report.
 
 Inputs:
-  --report        benchmark_report.json (pulled from the phone)
+  --report        mobile_cpu_profiling_report.json (pulled from the phone)
   --batterystats  batterystats.txt (optional, for energy estimation)
   --uid           app numeric uid (optional, e.g. 10123), to locate the app's power share
   --out           output .tex file

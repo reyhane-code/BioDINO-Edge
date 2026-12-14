@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[2]
-ROUTING_JSON = ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results_2026-12-06.json"
+ROUTING_JSON = ROOT / "experiments" / "routing_calibration_validation" / "uncertainty_routing_and_calibration.json"
 OUT_DIRS = [ROOT / "paper" / "sections", ROOT / "paper"]
 
 SHORT_NAMES = [

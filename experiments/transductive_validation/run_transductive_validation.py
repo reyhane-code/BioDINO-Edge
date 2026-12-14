@@ -43,7 +43,7 @@ from pipeline.data_engine import build_augmentation_pipeline, extract_norm_stats
 
 CACHE = _PROJECT_ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
 PV_8V_CACHE = _PROJECT_ROOT / "cache_artifacts" / "pv_30ep_8view_support.pt"
-OUT = Path(__file__).resolve().parent / "transductive_validation_results_2026-12-06.json"
+OUT = Path(__file__).resolve().parent / "plantvillage_transductive_validation.json"
 N_EPISODES = 30
 SEED = 42
 K_SHOT = 5

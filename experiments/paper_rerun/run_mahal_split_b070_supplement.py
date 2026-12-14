@@ -58,7 +58,7 @@ from run_plantdoc_27way_30seed_and_cropguided import (  # noqa: E402
     eval_metrics,
     species_of,
 )
-from run_plantdoc_5way_11way import summarize_episodes  # noqa: E402
+from run_plantdoc_5way_50ep_comparison import summarize_episodes  # noqa: E402
 
 OUT_PATH = HERE / "results" / "mahal_split_b070_supplement_2026-12-06.json"
 PV_8V_CACHE = ROOT / "cache_artifacts" / "pv_30ep_8view_support.pt"

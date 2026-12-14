@@ -16,7 +16,7 @@ reproduces the full-batch result. Both methods see exactly the same subsets, so
 the comparison is paired. This measures how each method's accuracy depends on how
 much of the query set is visible at decision time.
 
-Output: experiments/paper_rerun/results/batchsize_2026-11-18.json
+Output: experiments/paper_rerun/results/streaming_chunk_size_sensitivity.json
 """
 import json
 import random
@@ -243,7 +243,7 @@ def main():
                "summary": summary,
                "per_episode": {k: res[k] for k in res},
                "runtime_seconds": round(time.time() - t0, 1)}
-    p = OUT / f"batchsize_{DATE}.json"
+    p = OUT / "streaming_chunk_size_sensitivity.json"
     p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(f"\n[OK] {p}")
 

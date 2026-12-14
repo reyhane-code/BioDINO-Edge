@@ -202,7 +202,7 @@ def main():
     ap.add_argument("--views", type=int, nargs="+", default=[1, 2, 4, 8])
     ap.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--smoke", action="store_true", help="1 episode, views 1/8 + geo/photo, with sanity checks")
-    ap.add_argument("--out", type=str, default=str(HERE / "results" / "augmentation_sensitivity_2026-12-06.json"))
+    ap.add_argument("--out", type=str, default=str(HERE / "results" / "multiview_augmentation_sensitivity.json"))
     args = ap.parse_args()
 
     if args.smoke:

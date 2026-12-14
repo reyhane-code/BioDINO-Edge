@@ -13,7 +13,7 @@ Tests Cascade configurations across all 3 protocols:
   - casc_b080_t090_nohf  : beta_h=0.80 in BOTH, tau=0.90, healthy predictions NEVER fast-exit
 
 Compared side-by-side against Static Blend, Fisher 896-D Transductive, and Cascaded Cosine (tau=0.35).
-Output: experiments/paper_rerun/results/cascade_b070_matched_2026-12-05.json
+Output: experiments/paper_rerun/results/eightview_cascade_matched_results.json
 """
 
 import csv
@@ -62,9 +62,9 @@ from run_plantdoc_27way_30seed_and_cropguided import (  # noqa: E402
     paired_stats,
     species_of,
 )
-from run_plantdoc_5way_11way import summarize_episodes  # noqa: E402
+from run_plantdoc_5way_50ep_comparison import summarize_episodes  # noqa: E402
 
-OUT_PATH = HERE / "results" / "cascade_b070_matched_2026-12-06.json"
+OUT_PATH = HERE / "results" / "eightview_cascade_matched_results.json"
 S_CAL = 1.0 / 22.843758816231386  # ~0.043776 fitted on PV ep0 50% cal split
 S_SPLIT = 0.02
 T1_MS, T2_MS = 59.78, 164.52

@@ -6,7 +6,7 @@ experiments/paper_rerun/plantdoc_split_manifest.csv (the 2,668 train / 252 test
 working redistribution), then evaluates the deployed ONNX FP32 and INT8
 backbones on identical episodes.
 
-Protocol (identical to experiments/paper_rerun/run_plantdoc_5way_11way.py):
+Protocol (identical to experiments/paper_rerun/run_plantdoc_5way_50ep_comparison.py):
   n_way=5, k_shot=5, n_views=8, n_episodes=50, seed=42
   fixed support pool, support_weight=1, max_anchors=2, conf_threshold=None
   scale=20.0, w_lda=0.75, w_text=0.20

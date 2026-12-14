@@ -13,7 +13,7 @@ Two regimes, mirroring Table 5 of the paper:
 
 Both methods see the identical support set and the identical 896-D features.
 
-Output: experiments/paper_rerun/results/laplacianshot_plantdoc_2026-11-18.json
+Output: experiments/paper_rerun/results/plantdoc_5way_laplacianshot_baseline.json
 """
 import json
 import random
@@ -168,7 +168,7 @@ def main():
         "regime_27way": r27, "regime_5way_fresh": r5_fr, "regime_5way_fixed": r5_fix,
         "runtime_seconds": round(time.time() - t0, 1),
     }
-    pth = OUT / f"laplacianshot_plantdoc_{DATE}.json"
+    pth = OUT / "plantdoc_5way_laplacianshot_baseline.json"
     pth.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(f"[OK] {pth}", flush=True)
 

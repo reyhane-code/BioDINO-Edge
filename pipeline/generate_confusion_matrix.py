@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SOURCE = PROJECT_ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results_2026-12-06.json"
+SOURCE = PROJECT_ROOT / "experiments" / "routing_calibration_validation" / "uncertainty_routing_and_calibration.json"
 PAPER_DIR = PROJECT_ROOT / "paper"
 SECTIONS_DIR = PAPER_DIR / "sections"
 

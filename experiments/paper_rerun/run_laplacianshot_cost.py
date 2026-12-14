@@ -14,7 +14,7 @@ things that decide whether that matters on an edge device:
 
 Timings are desktop CPU (this machine) and are indicative only; they are NOT
 device numbers and must never be quoted as such. The device measurements live in
-experiments/edge_device_benchmark/results/benchmark_report.json.
+experiments/edge_device_benchmark/results/mobile_cpu_profiling_report.json.
 
 Output: experiments/paper_rerun/results/laplacianshot_cost_2026-11-18.json
 """

@@ -352,7 +352,7 @@ def compute_ece(probs, targets, n_bins=10):
 
 def generate_calibration_figures():
     import json
-    routing_json = PROJECT_ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results_2026-12-06.json"
+    routing_json = PROJECT_ROOT / "experiments" / "routing_calibration_validation" / "uncertainty_routing_and_calibration.json"
     print(f"\n[*] Loading 8-view Calibration Audit from {routing_json.name}...")
     rdata = json.loads(routing_json.read_text(encoding="utf-8"))
     cal_data = rdata["calibration"]

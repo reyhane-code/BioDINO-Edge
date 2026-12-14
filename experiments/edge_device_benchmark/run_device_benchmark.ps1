@@ -5,7 +5,7 @@
 .DESCRIPTION
     Installs the research 'benchmark' APK, pushes the Tier-2 companion model,
     resets battery stats, launches BenchmarkActivity, waits for completion,
-    pulls benchmark_report.json + batterystats, and generates LaTeX tables.
+    pulls benchmark_report.json as mobile_cpu_profiling_report.json + batterystats, and generates LaTeX tables.
 
     Build the APK first (from android_app/):
         .\gradlew.bat assembleBenchmark
@@ -125,7 +125,7 @@ while ($elapsed -lt $timeout) {
 if (-not $done) { Write-Warning "Timed out waiting for BENCHMARK_DONE; attempting to pull partial report." }
 
 # 7. Pull report + batterystats
-$LocalReport = Join-Path $OutDir "benchmark_report.json"
+$LocalReport = Join-Path $OutDir "mobile_cpu_profiling_report.json"
 Invoke-Adb @("pull", $RemoteReport, $LocalReport)
 $LocalBattery = Join-Path $OutDir "batterystats.txt"
 if (-not $SkipEnergy) {

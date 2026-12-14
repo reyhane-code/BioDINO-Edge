@@ -6,7 +6,7 @@ Produces verifiable JSON artifacts for three previously unscripted/missing claim
   1. Instance-level McNemar test on the canonical 9,330-query PlantVillage run (inductive vs
      transductive) + exact Binomial Sign Tests for PV 30-ep and PlantDoc 50-ep.
   2. Multiclass Brier Score across all PlantVillage and PlantDoc calibration tiers matching
-     Table tab:calibration_metrics (using the exact run_routing_validation.py protocol).
+     Table tab:calibration_metrics (using the exact run_routing_and_calibration_validation.py protocol).
   3. Exact PlantDoc 27-way evaluation after removing the 6 MD5-duplicate test queries from the
      252-query test split (evaluating the exact 246 sanitized queries).
 
@@ -57,8 +57,8 @@ OUT_PATH = Path(__file__).resolve().parent / "results" / "mcnemar_brier_dedup_au
 PV_CACHE = ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
 PD_OFFICIAL_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
 PD_CACHE = ROOT / "cache_artifacts" / "pd_official_8view_embeddings.pt"
-ROUTING_JSON = ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results_2026-12-06.json"
-TRANS_VAL_JSON = ROOT / "experiments" / "transductive_validation" / "transductive_validation_results_2026-12-06.json"
+ROUTING_JSON = ROOT / "experiments" / "routing_calibration_validation" / "uncertainty_routing_and_calibration.json"
+TRANS_VAL_JSON = ROOT / "experiments" / "transductive_validation" / "plantvillage_transductive_validation.json"
 
 SEED = 42
 K_SHOT = 5
@@ -115,7 +115,7 @@ def run_pv_mcnemar_and_brier(models, device: torch.device) -> dict:
     n_classes = len(class_names)
     path_to_idx = {os.path.basename(p): i for i, p in enumerate(paths)}
 
-    # Canonical single run matching compute_canonical_single_run.py / run_routing_validation.py
+    # Canonical single run matching compute_canonical_single_run.py / run_routing_and_calibration_validation.py
     random.seed(SEED)
     np.random.seed(SEED)
     torch.manual_seed(SEED)
@@ -158,7 +158,7 @@ def run_pv_mcnemar_and_brier(models, device: torch.device) -> dict:
     # McNemar: inductive vs transductive
     mcnemar = mcnemar_test(ind_pred == q_y, ref_pred == q_y)
 
-    # Temperature scaling split matching run_routing_validation.py (lines 291-297)
+    # Temperature scaling split matching run_routing_and_calibration_validation.py (lines 291-297)
     rng_cal = np.random.RandomState(SEED)
     cal_mask = np.zeros(len(q_y), dtype=bool)
     for c in range(n_classes):
