@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Faithful LaplacianShot on the canonical episodes.
+"""Faithful LaplacianShot on the canonical episodes, so the paper's table is coherent.
 
-An earlier fair-baseline run used soft label propagation (Zhou-style) as a
-stand-in for LaplacianShot. The published method minimises a quadratic BINARY
-assignment (Ziko et al., ICML 2020) and is stronger. This runs the faithful
-solver on the episodes used elsewhere in the paper: 30 canonical 11-class
-episodes (seed 42 + 17e) and 50 five-way episodes (seed 42).
+The first fair-baseline run used soft label propagation (Zhou-style) as a stand-in
+for LaplacianShot. The published method minimises a quadratic BINARY assignment
+(Ziko et al., ICML 2020), which turns out to be stronger. This script re-runs it
+with the faithful solver on exactly the episodes used elsewhere in the paper:
+30 canonical 11-class episodes (seed 42 + 17e) and 50 five-way episodes (seed 42).
 
 Lambda is selected on a DISJOINT seed stream (42 + 1000 + 17e) so the reported
 number is not tuned on its own test episodes.

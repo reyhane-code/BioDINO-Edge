@@ -22,6 +22,9 @@ param(
     [int]$SustainedSeconds = 600,
     [int]$NIters = 100,
     [int]$CooldownSeconds = 60,
+    [float]$Tau = 0.90,
+    [float]$BetaH = 0.70,
+    [bool]$Nohf = $true,
     [string]$OutDir = "",
     [switch]$SkipInstall,
     [switch]$SkipEnergy
@@ -47,6 +50,9 @@ if ($ApkPath -eq "") {
 }
 if ($CompanionPath -eq "") {
     $CompanionPath = Join-Path $RepoRoot "biodino_companion_int8.onnx"
+    if (-not (Test-Path $CompanionPath)) {
+        $CompanionPath = Join-Path $RepoRoot "cache_artifacts\biodino_companion_int8.onnx"
+    }
 }
 
 $Package = "com.biodino.edge"
@@ -93,12 +99,16 @@ if (-not $SkipEnergy) {
 }
 
 # 5. Launch benchmark
+$nohfStr = if ($Nohf) { "true" } else { "false" }
 & $Adb logcat -c
-Write-Host "Launching benchmark (sustained=${SustainedSeconds}s, iters=$NIters, cooldown=${CooldownSeconds}s)"
+Write-Host "Launching benchmark (sustained=${SustainedSeconds}s, iters=$NIters, cooldown=${CooldownSeconds}s, tau=$Tau, beta_h=$BetaH, nohf=$nohfStr)"
 Invoke-Adb @("shell", "am", "start", "-n", $Activity,
     "--ei", "n_iters", "$NIters",
     "--ei", "sustained_seconds", "$SustainedSeconds",
-    "--ei", "cooldown_seconds", "$CooldownSeconds")
+    "--ei", "cooldown_seconds", "$CooldownSeconds",
+    "--ef", "tau", "$Tau",
+    "--ef", "beta_h", "$BetaH",
+    "--ez", "nohf", "$nohfStr")
 
 # 6. Wait for BENCHMARK_DONE in logcat
 $timeout = $SustainedSeconds + 600

@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-Method-consistent 8-view re-evaluation of BioDINO-Edge.
+Method-consistent re-evaluation of BioDINO-Edge.
 
-Section 3.3.1 specifies 8-view augmented support expansion (K=5 -> N = 40C
-augmented views per episode). The benchmark engine in
-pipeline/benchmark_engine.py consumes raw cached embeddings (one view per
-support leaf). This script evaluates the 8-view pipeline:
+Manuscript Section 3.3.1 specifies 8-view augmented support expansion
+(K=5 -> N = 40C augmented views per episode). The stored benchmark engine
+(pipeline/benchmark_engine.py) instead consumes raw cached embeddings
+(one view per support leaf), so its 30-episode means are not produced by the
+described pipeline. This script evaluates the pipeline as described:
 
   * each episode draws 5 support leaves per class at random,
     expands them to 8 augmented views, and scores the remaining images
@@ -222,7 +223,7 @@ def main():
         print(f"[PV] 5way K={K}: ind={np.mean(a_ind):.2f} tr={np.mean(a_tr):.2f}", flush=True)
 
     # ---------- PlantDoc ----------
-    psup, pqry, pclasses, pprompts = load_plantdoc(ROOT / "plantdoc", k_shot=5, seed=SEED)
+    psup, pqry, pclasses, pprompts = load_plantdoc(ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master", k_shot=5, seed=SEED)
     pn = len(pclasses)
     ptext = build_text_prototypes(pclasses, pprompts, models.bioclip_model,
                                   models.tokenizer, device)

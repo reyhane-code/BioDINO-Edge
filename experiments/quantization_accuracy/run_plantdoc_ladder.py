@@ -58,7 +58,7 @@ def rows(y, preds):
 
 def main():
     t_all = time.time()
-    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc", k_shot=5, seed=42)
+    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master", k_shot=5, seed=42)
     n_classes = len(classes)
     print(f"[PD] support={len(sup)} query={len(qry)} classes={n_classes}", flush=True)
 

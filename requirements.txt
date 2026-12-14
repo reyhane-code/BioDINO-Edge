@@ -1,5 +1,5 @@
 # ==============================================================================
-# Uncertainty-Gated Dual-Stage PEFT Requirements
+# BioDINO-Edge: Gradient-Free Cascades of Frozen Vision Foundation Models Requirements
 # Hardware Target: CUDA 12.4 (NVIDIA RTX Series / Laptop GPUs)
 # Install Command: pip install -r requirements.txt
 # ==============================================================================

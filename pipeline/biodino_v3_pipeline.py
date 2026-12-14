@@ -448,7 +448,9 @@ def run_dinov3_benchmark():
 
 def run_plantdoc_dinov3_benchmark(dinov3_model, dinov3_transform, dinov3_cfg, bioclip_model, bioclip_transforms, tokenizer):
     print("\n" + "=" * 80 + "\n  BENCHMARK: PLANTDOC IN-THE-WILD (27 Classes | 5-Shot Setup)\n" + "=" * 80)
-    support_samples, query_samples, class_names, prompts = load_plantdoc(PROJECT_ROOT / "plantdoc", k_shot=5, seed=SEED)
+    support_samples, query_samples, class_names, prompts = load_plantdoc(
+        PROJECT_ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master", k_shot=5, seed=SEED
+    )
     n_classes = len(class_names)
     print(f"[*] PlantDoc: {len(support_samples)} Support Leaves | {len(query_samples)} Test Queries | {n_classes} Classes")
 

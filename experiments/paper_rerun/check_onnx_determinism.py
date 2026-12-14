@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """Is the INT8 ONNX path bit-deterministic across sessions?
 
-Three values exist for the same PlantDoc 27-way transductive configuration:
-51.19 (FP32 ladder), 51.59 (INT8 ladder) and 50.79 (INT8 inside the comparison
-harness). This feeds one fixed tensor through two independently created INT8
-sessions and reports the max absolute deviation, to separate session
-non-determinism from an upstream difference.
+The paper carries three values for the same PlantDoc 27-way transductive
+configuration: 51.19 (FP32 ladder), 51.59 (INT8 ladder) and 50.79 (INT8 inside
+the comparison harness). Either the INT8 session is not reproducible, or
+something upstream differs. This script feeds one fixed tensor through two
+independently created INT8 sessions and reports the max absolute deviation.
 """
 import sys
 from pathlib import Path

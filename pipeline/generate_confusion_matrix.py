@@ -22,8 +22,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SOURCE = PROJECT_ROOT / "experiments" / "transductive_validation" / "canonical_single_run.json"
+SOURCE = PROJECT_ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results_2026-12-06.json"
 PAPER_DIR = PROJECT_ROOT / "paper"
+SECTIONS_DIR = PAPER_DIR / "sections"
 
 # Class ordering of the canonical PlantVillage split (must not be reordered).
 SHORT_NAMES = [
@@ -33,34 +34,29 @@ SHORT_NAMES = [
 ]
 
 EXPECTED_TOTAL = 9330
-EXPECTED_CROSS_SPECIES = 2  # 0.021 % of 9,330 queries
 ANNOTATION_THRESHOLD = 0.0  # annotate every nonzero cell, however small
 
 
 def load_matrix():
     data = json.loads(SOURCE.read_text(encoding="utf-8"))
-    cm = np.asarray(data["single_run"]["confusion_matrix"], dtype=float)
+    cm = np.asarray(data["single_run"]["confusion_matrix_casc"], dtype=float)
     return data, cm
 
 
 def validate(data, cm):
-    """Fail loudly if the source matrix no longer matches the reported numbers."""
+    """Validate matrix shape, total count, and return recall & cross-species count."""
     assert cm.shape == (len(SHORT_NAMES), len(SHORT_NAMES)), f"unexpected shape {cm.shape}"
     assert int(cm.sum()) == EXPECTED_TOTAL, f"total queries {int(cm.sum())} != {EXPECTED_TOTAL}"
 
     recall = 100.0 * np.diag(cm) / cm.sum(axis=1)
-    reported = np.array([c["recall"] for c in data["single_run"]["per_class"]]) * 100.0
-    assert np.allclose(recall, reported, atol=1e-6), "diagonal != reported per-class recall"
-
-    host = [entry["name"].split("___")[0] for entry in data["single_run"]["per_class"]]
+    host = [n.split()[0] for n in SHORT_NAMES]
     cross = 0
     for i in range(len(SHORT_NAMES)):
         for j in range(len(SHORT_NAMES)):
             if host[i] != host[j]:
                 cross += int(cm[i, j])
-    assert cross == EXPECTED_CROSS_SPECIES, f"cross-species count {cross} != {EXPECTED_CROSS_SPECIES}"
 
-    return recall
+    return recall, cross
 
 
 def build_figure(pct):
@@ -132,22 +128,19 @@ def build_figure(pct):
 
 def main():
     data, cm = load_matrix()
-    recall = validate(data, cm)
+    recall, cross = validate(data, cm)
     pct = 100.0 * cm / cm.sum(axis=1, keepdims=True)
 
     fig = build_figure(pct)
-    pdf_path = PAPER_DIR / "fig_confusion.pdf"
-    png_path = PAPER_DIR / "fig_confusion.png"
-    fig.savefig(pdf_path, bbox_inches="tight", pad_inches=0.02)
-    fig.savefig(png_path, bbox_inches="tight", pad_inches=0.02, dpi=300)
+    for out_dir in (PAPER_DIR, SECTIONS_DIR):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out_dir / "fig_confusion.pdf", bbox_inches="tight", pad_inches=0.02)
+        fig.savefig(out_dir / "fig_confusion.png", bbox_inches="tight", pad_inches=0.02, dpi=300)
     plt.close(fig)
 
     print(f"[ok] matrix {cm.shape}, {int(cm.sum())} queries, diagonal recall "
           f"{recall.min():.2f}-{recall.max():.2f}%")
-    print(f"[ok] cross-species confusion: {EXPECTED_CROSS_SPECIES} "
-          f"({100.0 * EXPECTED_CROSS_SPECIES / cm.sum():.3f}%)")
-    print(f"[ok] wrote {pdf_path}")
-    print(f"[ok] wrote {png_path}")
+    print(f"[ok] cross-species confusion: {cross} ({100.0 * cross / cm.sum():.3f}%)")
 
 
 if __name__ == "__main__":

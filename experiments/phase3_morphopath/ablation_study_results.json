@@ -1,0 +1,82 @@
+{
+  "benchmark_id": "MORPHOPATH-EDGE-ABLATION-004",
+  "timestamp": "2026-11-09 09:39:29",
+  "dataset": "PlantDoc (In-the-wild, k=5, seed=42)",
+  "query_samples": 252,
+  "classes": 27,
+  "ablation_results": [
+    {
+      "configuration": "Full Model (MorphoPath-Edge Complete)",
+      "top1_accuracy": 63.49,
+      "delta_top1": 0.0,
+      "top2_accuracy": 80.95,
+      "delta_top2": 0.0,
+      "macro_f1": 62.01,
+      "delta_macro_f1": 0.0,
+      "fnr": 6.79,
+      "fpr": 10.0,
+      "router_top1_accuracy": 91.66666666666666
+    },
+    {
+      "configuration": "w/o Test-Time Manifold Rectification (ADR-005)",
+      "top1_accuracy": 53.57,
+      "delta_top1": -9.92,
+      "top2_accuracy": 74.6,
+      "delta_top2": -6.35,
+      "macro_f1": 51.78,
+      "delta_macro_f1": -10.23,
+      "fnr": 4.32,
+      "fpr": 28.89,
+      "router_top1_accuracy": 91.66666666666666
+    },
+    {
+      "configuration": "w/o Macro Botanical Archetype Router (ADR-001)",
+      "top1_accuracy": 53.97,
+      "delta_top1": -9.52,
+      "top2_accuracy": 74.6,
+      "delta_top2": -6.35,
+      "macro_f1": 53.19,
+      "delta_macro_f1": -8.82,
+      "fnr": 4.94,
+      "fpr": 22.22,
+      "router_top1_accuracy": null
+    },
+    {
+      "configuration": "w/o Covariance Shrinkage (ADR-002) [lambda=0.001]",
+      "top1_accuracy": 51.59,
+      "delta_top1": -11.9,
+      "top2_accuracy": 61.11,
+      "delta_top2": -19.84,
+      "macro_f1": 51.0,
+      "delta_macro_f1": -11.01,
+      "fnr": 3.09,
+      "fpr": 16.67,
+      "router_top1_accuracy": 91.66666666666666
+    },
+    {
+      "configuration": "w/o Micro-Symptom Prompt Ensemble (ADR-004)",
+      "top1_accuracy": 61.9,
+      "delta_top1": -1.59,
+      "top2_accuracy": 80.95,
+      "delta_top2": 0.0,
+      "macro_f1": 61.17,
+      "delta_macro_f1": -0.84,
+      "fnr": 4.94,
+      "fpr": 11.11,
+      "router_top1_accuracy": 91.66666666666666
+    },
+    {
+      "configuration": "w/o Bayesian Cardinality Gating (ADR-003) [Hard Argmax]",
+      "top1_accuracy": 59.52,
+      "delta_top1": -3.97,
+      "top2_accuracy": 76.19,
+      "delta_top2": -4.76,
+      "macro_f1": 58.55,
+      "delta_macro_f1": -3.46,
+      "fnr": 6.79,
+      "fpr": 13.33,
+      "router_top1_accuracy": 91.66666666666666
+    }
+  ],
+  "tsne_plot_path": "E:\\work\\research-few-shot\\experiments\\phase3_morphopath\\tsne_manifold_rectification.png"
+}

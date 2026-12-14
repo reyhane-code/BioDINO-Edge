@@ -1,0 +1,269 @@
+{
+  "dataset": "PlantDoc",
+  "protocol": "Monte Carlo 30-Episode Stratified Few-Shot Benchmark",
+  "k_shot": 5,
+  "n_episodes": 2,
+  "n_classes": 27,
+  "n_queries": 252,
+  "summary": {
+    "baseline_1_flat": {
+      "accuracy_top1": {
+        "mean": 52.38,
+        "std": 1.12,
+        "sem": 0.794,
+        "ci95_lower": 50.83,
+        "ci95_upper": 53.94,
+        "min": 51.59,
+        "max": 53.17
+      },
+      "accuracy_top2": {
+        "mean": 72.02,
+        "std": 3.09,
+        "sem": 2.183,
+        "ci95_lower": 67.75,
+        "ci95_upper": 76.3,
+        "min": 69.84,
+        "max": 74.21
+      },
+      "macro_f1": {
+        "mean": 52.15,
+        "std": 0.93,
+        "sem": 0.659,
+        "ci95_lower": 50.86,
+        "ci95_upper": 53.44,
+        "min": 51.49,
+        "max": 52.81
+      },
+      "router_top1_accuracy": {
+        "mean": 0.0,
+        "std": 0.0,
+        "sem": 0.0,
+        "ci95_lower": 0.0,
+        "ci95_upper": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "fnr": {
+        "mean": 2.78,
+        "std": 0.44,
+        "sem": 0.309,
+        "ci95_lower": 2.17,
+        "ci95_upper": 3.38,
+        "min": 2.47,
+        "max": 3.09
+      },
+      "fpr": {
+        "mean": 22.78,
+        "std": 2.36,
+        "sem": 1.667,
+        "ci95_lower": 19.51,
+        "ci95_upper": 26.04,
+        "min": 21.11,
+        "max": 24.44
+      }
+    },
+    "baseline_2_rigid_13species": {
+      "accuracy_top1": {
+        "mean": 48.61,
+        "std": 0.28,
+        "sem": 0.198,
+        "ci95_lower": 48.22,
+        "ci95_upper": 49.0,
+        "min": 48.41,
+        "max": 48.81
+      },
+      "accuracy_top2": {
+        "mean": 63.1,
+        "std": 5.61,
+        "sem": 3.968,
+        "ci95_lower": 55.32,
+        "ci95_upper": 70.87,
+        "min": 59.13,
+        "max": 67.06
+      },
+      "macro_f1": {
+        "mean": 46.76,
+        "std": 0.95,
+        "sem": 0.671,
+        "ci95_lower": 45.44,
+        "ci95_upper": 48.07,
+        "min": 46.09,
+        "max": 47.43
+      },
+      "router_top1_accuracy": {
+        "mean": 79.56,
+        "std": 0.28,
+        "sem": 0.198,
+        "ci95_lower": 79.17,
+        "ci95_upper": 79.95,
+        "min": 79.37,
+        "max": 79.76
+      },
+      "fnr": {
+        "mean": 2.47,
+        "std": 0.0,
+        "sem": 0.0,
+        "ci95_lower": 2.47,
+        "ci95_upper": 2.47,
+        "min": 2.47,
+        "max": 2.47
+      },
+      "fpr": {
+        "mean": 30.56,
+        "std": 5.5,
+        "sem": 3.889,
+        "ci95_lower": 22.93,
+        "ci95_upper": 38.18,
+        "min": 26.67,
+        "max": 34.44
+      }
+    },
+    "morphopath_edge": {
+      "accuracy_top1": {
+        "mean": 61.11,
+        "std": 3.37,
+        "sem": 2.381,
+        "ci95_lower": 56.44,
+        "ci95_upper": 65.78,
+        "min": 58.73,
+        "max": 63.49
+      },
+      "accuracy_top2": {
+        "mean": 78.57,
+        "std": 3.37,
+        "sem": 2.381,
+        "ci95_lower": 73.9,
+        "ci95_upper": 83.24,
+        "min": 76.19,
+        "max": 80.95
+      },
+      "macro_f1": {
+        "mean": 59.56,
+        "std": 3.46,
+        "sem": 2.449,
+        "ci95_lower": 54.76,
+        "ci95_upper": 64.36,
+        "min": 57.11,
+        "max": 62.01
+      },
+      "router_top1_accuracy": {
+        "mean": 91.67,
+        "std": 0.0,
+        "sem": 0.0,
+        "ci95_lower": 91.67,
+        "ci95_upper": 91.67,
+        "min": 91.67,
+        "max": 91.67
+      },
+      "fnr": {
+        "mean": 7.72,
+        "std": 1.31,
+        "sem": 0.926,
+        "ci95_lower": 5.9,
+        "ci95_upper": 9.53,
+        "min": 6.79,
+        "max": 8.64
+      },
+      "fpr": {
+        "mean": 11.11,
+        "std": 1.57,
+        "sem": 1.111,
+        "ci95_lower": 8.93,
+        "ci95_upper": 13.29,
+        "min": 10.0,
+        "max": 12.22
+      }
+    }
+  },
+  "hypothesis_tests": {
+    "morphopath_vs_baseline1_flat": {
+      "top1_delta_mean": 8.73,
+      "top1_t_stat": 5.5,
+      "top1_p_value": 0.1144982940974003,
+      "top1_significant_p_001": false,
+      "top2_delta_mean": 6.55,
+      "top2_t_stat": 33.0,
+      "top2_p_value": 0.019285606543647842,
+      "f1_delta_mean": 7.41,
+      "f1_t_stat": 4.139,
+      "f1_p_value": 0.15093387981395093
+    },
+    "morphopath_vs_baseline2_rigid_13species": {
+      "top1_delta_mean": 12.5,
+      "top1_t_stat": 5.727,
+      "top1_p_value": 0.11004648014415391,
+      "top1_significant_p_001": false,
+      "top2_delta_mean": 15.48,
+      "top2_t_stat": 2.438,
+      "top2_p_value": 0.24784672283230713,
+      "f1_delta_mean": 12.8,
+      "f1_t_stat": 7.204,
+      "f1_p_value": 0.08780491658063279,
+      "router_delta_mean": 12.1,
+      "router_t_stat": 61.0,
+      "router_p_value": 0.010435454952617811
+    }
+  },
+  "episodes": [
+    {
+      "episode": 1,
+      "seed": 42,
+      "is_canonical_seed42": true,
+      "baseline_1_flat": {
+        "accuracy_top1": 53.17460317460318,
+        "accuracy_top2": 74.20634920634922,
+        "macro_f1": 52.81217202210756,
+        "router_top1_accuracy": 0.0,
+        "fnr": 2.4691358024691357,
+        "fpr": 21.11111111111111
+      },
+      "baseline_2_rigid_13species": {
+        "accuracy_top1": 48.80952380952381,
+        "accuracy_top2": 59.12698412698413,
+        "macro_f1": 47.42944597282952,
+        "router_top1_accuracy": 79.36507936507937,
+        "fnr": 2.4691358024691357,
+        "fpr": 26.666666666666668
+      },
+      "morphopath_edge": {
+        "accuracy_top1": 63.49206349206349,
+        "accuracy_top2": 80.95238095238095,
+        "macro_f1": 62.01026698670575,
+        "router_top1_accuracy": 91.66666666666666,
+        "fnr": 6.790123456790123,
+        "fpr": 10.0,
+        "mean_differential_confidence": 0.13875767588615417
+      }
+    },
+    {
+      "episode": 2,
+      "seed": 59,
+      "is_canonical_seed42": false,
+      "baseline_1_flat": {
+        "accuracy_top1": 51.587301587301596,
+        "accuracy_top2": 69.84126984126983,
+        "macro_f1": 51.49481858970252,
+        "router_top1_accuracy": 0.0,
+        "fnr": 3.0864197530864197,
+        "fpr": 24.444444444444443
+      },
+      "baseline_2_rigid_13species": {
+        "accuracy_top1": 48.41269841269841,
+        "accuracy_top2": 67.06349206349206,
+        "macro_f1": 46.08646387021537,
+        "router_top1_accuracy": 79.76190476190477,
+        "fnr": 2.4691358024691357,
+        "fpr": 34.44444444444444
+      },
+      "morphopath_edge": {
+        "accuracy_top1": 58.730158730158735,
+        "accuracy_top2": 76.19047619047619,
+        "macro_f1": 57.11287512319504,
+        "router_top1_accuracy": 91.66666666666666,
+        "fnr": 8.641975308641975,
+        "fpr": 12.222222222222221,
+        "mean_differential_confidence": 0.13386110961437225
+      }
+    }
+  ]
+}

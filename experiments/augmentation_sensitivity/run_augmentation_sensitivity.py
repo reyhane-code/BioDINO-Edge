@@ -63,9 +63,10 @@ for _p in [str(_PROJECT_ROOT), str(_PROJECT_ROOT / "pipeline")]:
         sys.path.insert(0, _p)
 
 from pipeline.core_math import (  # noqa: E402
-    fit_fisher_lda, compute_fisher_ensemble_probs, refine_transductive,
+    S_CAL_DEFAULT, S_SPLIT_DEFAULT, apply_healthy_cost, cascade_route,
+    fit_split_mahalanobis,
 )
-from pipeline.data_engine import extract_norm_stats, build_augmentation_pipeline  # noqa: E402
+from pipeline.data_engine import extract_norm_stats, build_augmentation_pipeline, find_healthy_indices  # noqa: E402
 from pipeline.biodino_edge_pipeline import load_backbones  # noqa: E402
 
 CACHE = _PROJECT_ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
@@ -74,6 +75,8 @@ SEED = 42
 K_SHOT = 5
 SCALE = 20.0
 W_LDA = 0.75
+BETA_H = 0.70
+TAU_CONF = 0.90
 TRANS_DEFAULTS = dict(support_weight=3, max_anchors=20, conf_threshold=0.70)
 
 
@@ -131,50 +134,59 @@ def extract_views(support_samples, models, device, n_views, kind, seed):
     return torch.cat(bio_list, dim=0), torch.cat(dino_list, dim=0), torch.cat(lab_list, dim=0)
 
 
-def evaluate_condition(s_x, s_y, q_x, q_y, q_t, q_bio, text_protos, n_classes):
-    """Fit Phase-0 Fisher-LDA, record covariance diagnostics, run both modes."""
-    W, b, clf = fit_fisher_lda(s_x, s_y, device="cpu")
+def cond_num(cov: np.ndarray) -> float:
+    eig = np.linalg.eigvalsh(np.asarray(cov, dtype=np.float64))
+    return float(eig[-1] / max(eig[0], 1e-300))
 
-    # Replicate sklearn 1.9.1 _class_cov/_cov(shrinkage='auto') to expose the
-    # per-class Ledoit-Wolf intensities (not stored on the fitted estimator).
-    alphas = []
-    for c in np.unique(s_y):
-        Xs = StandardScaler().fit_transform(s_x[s_y == c])
-        _, alpha = ledoit_wolf(Xs)
-        alphas.append(float(alpha))
-    cov = np.asarray(clf.covariance_, dtype=np.float64)
-    eig = np.linalg.eigvalsh(cov)
-    cond_number = float(eig[-1] / max(eig[0], 1e-300))
 
-    prob, _, text_prob = compute_fisher_ensemble_probs(
-        fisher_weights=W, fisher_biases=b, joint_features=q_t,
-        bioclip_features=q_bio, text_prototypes=text_protos,
-        scale=SCALE, w_lda=W_LDA, device="cpu")
-    ind_pred = prob.argmax(dim=-1).numpy()
-    ind_conf = prob.max(dim=-1).values
+def calc_fnr(pred, y, h_idx):
+    dis = ~np.isin(y, h_idx)
+    return float(100.0 * np.isin(pred, h_idx)[dis].sum() / dis.sum()) if dis.any() else 0.0
 
-    tr_pred, _, _ = refine_transductive(
-        support_features=s_x, support_labels=s_y, query_features=q_t,
-        initial_preds=ind_pred, confidences=ind_conf, text_prob=text_prob,
-        n_classes=n_classes, device="cpu", w_lda=W_LDA, **TRANS_DEFAULTS)
+
+def evaluate_condition(s_bio, s_dino, s_y, q_bio, q_dino, q_y, text_protos, n_classes, h_idx):
+    """Fit Phase-0 Split-Fisher, record block covariance diagnostics, evaluate b=0.70 & cascade."""
+    res = fit_split_mahalanobis(
+        s_bio, s_dino, s_y, q_bio, q_dino, text_protos, n_classes,
+        s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT, scale=SCALE, w_lda=W_LDA,
+        **TRANS_DEFAULTS,
+    )
+    ind_p = apply_healthy_cost(res["split_ind_prob"], h_idx, BETA_H).argmax(-1)
+    tr_p = apply_healthy_cost(res["split_tr_prob"], h_idx, BETA_H).argmax(-1)
+    casc = cascade_route(res["t1_prob_raw"], res["split_tr_prob"], h_idx, n_classes,
+                         beta_h=BETA_H, tau_conf=TAU_CONF, nohf=True)
+    casc_p = casc["casc_prob"].argmax(-1)
 
     return dict(
         n_support=int(len(s_y)),
-        lw_alpha=float(np.mean(alphas)),
-        lw_alpha_min=float(np.min(alphas)),
-        lw_alpha_max=float(np.max(alphas)),
-        cov_cond=cond_number,
-        ind_acc_pct=float(accuracy_score(q_y, ind_pred) * 100),
-        ind_f1_pct=float(f1_score(q_y, ind_pred, average="macro", zero_division=0) * 100),
-        tr_acc_pct=float(accuracy_score(q_y, tr_pred) * 100),
-        tr_f1_pct=float(f1_score(q_y, tr_pred, average="macro", zero_division=0) * 100),
+        rho_bio=float(res["mb_ind"].shrinkage),
+        rho_dino=float(res["md_ind"].shrinkage),
+        rho_bio_tr=float(res["mb_tr"].shrinkage),
+        rho_dino_tr=float(res["md_tr"].shrinkage),
+        cov_cond_bio=cond_num(res["mb_ind"].covariance),
+        cov_cond_dino=cond_num(res["md_ind"].covariance),
+        ind_acc_pct=float(accuracy_score(q_y, ind_p) * 100),
+        ind_f1_pct=float(f1_score(q_y, ind_p, average="macro", zero_division=0) * 100),
+        ind_fnr_pct=calc_fnr(ind_p, q_y, h_idx),
+        tr_acc_pct=float(accuracy_score(q_y, tr_p) * 100),
+        tr_f1_pct=float(f1_score(q_y, tr_p, average="macro", zero_division=0) * 100),
+        tr_fnr_pct=calc_fnr(tr_p, q_y, h_idx),
+        casc_acc_pct=float(accuracy_score(q_y, casc_p) * 100),
+        casc_f1_pct=float(f1_score(q_y, casc_p, average="macro", zero_division=0) * 100),
+        casc_fnr_pct=calc_fnr(casc_p, q_y, h_idx),
+        fast_exit_pct=float(100.0 * casc["fast_mask"].mean()),
     )
 
 
 def aggregate(records):
     """Mean +/- population std (ddof=0), matching the paper's convention."""
-    keys = ["lw_alpha", "lw_alpha_min", "lw_alpha_max", "cov_cond",
-            "ind_acc_pct", "ind_f1_pct", "tr_acc_pct", "tr_f1_pct"]
+    keys = [
+        "rho_bio", "rho_dino", "rho_bio_tr", "rho_dino_tr",
+        "cov_cond_bio", "cov_cond_dino",
+        "ind_acc_pct", "ind_f1_pct", "ind_fnr_pct",
+        "tr_acc_pct", "tr_f1_pct", "tr_fnr_pct",
+        "casc_acc_pct", "casc_f1_pct", "casc_fnr_pct", "fast_exit_pct",
+    ]
     out = {"n_episodes": len(records)}
     for k in keys:
         vals = np.asarray([r[k] for r in records], dtype=np.float64)
@@ -188,9 +200,9 @@ def main():
     ap.add_argument("--episodes", type=int, default=30, help="episodes for the view-count sweep")
     ap.add_argument("--type-episodes", type=int, default=10, help="episodes for the geo/photo type sweep")
     ap.add_argument("--views", type=int, nargs="+", default=[1, 2, 4, 8])
-    ap.add_argument("--device", type=str, default="cpu")
+    ap.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--smoke", action="store_true", help="1 episode, views 1/8 + geo/photo, with sanity checks")
-    ap.add_argument("--out", type=str, default=str(HERE / "results" / "augmentation_sensitivity.json"))
+    ap.add_argument("--out", type=str, default=str(HERE / "results" / "augmentation_sensitivity_2026-12-06.json"))
     args = ap.parse_args()
 
     if args.smoke:
@@ -204,7 +216,8 @@ def main():
     paths = data["paths"]
     class_names = data["novel_classes"]
     n_classes = len(class_names)
-    joint = torch.cat([bio, dino], dim=-1).numpy()
+    h_idx = find_healthy_indices(class_names)
+    bio_np, dino_np = bio.numpy(), dino.numpy()
     text_protos = data["bio_text_protos"]
     class_indices = [np.where(labels == c)[0].tolist() for c in range(n_classes)]
 
@@ -223,53 +236,60 @@ def main():
         support_indices, query_indices = sample_episode(class_indices, n_classes, ep)
         s_y_cached = labels[support_indices]
         support_samples = [(paths[i], int(labels[i])) for i in support_indices]
-        q_x, q_y = joint[query_indices], labels[query_indices]
-        q_t = torch.tensor(q_x, dtype=torch.float32)
-        q_bio = bio[query_indices]
-        eval_args = (q_x, q_y, q_t, q_bio, text_protos, n_classes)
+        q_y = labels[query_indices]
+        q_bio, q_dino = bio_np[query_indices], dino_np[query_indices]
+        eval_args = (q_bio, q_dino, q_y, text_protos, n_classes, h_idx)
 
         # ---- A. view-count sweep: ONE seeded 8-view full extraction, nested prefixes ----
         n_max = max(args.views)
         bio8, dino8, lab8 = extract_views(support_samples, models, device, n_max, "full", seed=SEED + ep * 17)
-        joint8 = torch.cat([bio8, dino8], dim=-1).numpy()
-        lab8 = lab8.numpy()
-        assert np.array_equal(lab8.reshape(len(support_samples), n_max)[:, 0], s_y_cached), \
+        bio8_np, dino8_np = bio8.cpu().numpy(), dino8.cpu().numpy()
+        lab8_np = lab8.cpu().numpy()
+        assert np.array_equal(lab8_np.reshape(len(support_samples), n_max)[:, 0], s_y_cached), \
             "episode support labels disagree with cache labels"
 
-        # Sanity: canonical extracted view must reproduce the cached embedding
-        canon = joint8.reshape(len(support_samples), n_max, -1)[:, 0, :]
-        canon_err = float(np.abs(canon - joint[support_indices]).max())
+        canon_err = float(max(
+            np.abs(bio8_np.reshape(len(support_samples), n_max, -1)[:, 0, :] - bio_np[support_indices]).max(),
+            np.abs(dino8_np.reshape(len(support_samples), n_max, -1)[:, 0, :] - dino_np[support_indices]).max(),
+        ))
         if ep == 0:
             print(f"[check] canonical-view vs cache max abs diff: {canon_err:.3e}", flush=True)
             assert canon_err < 5e-3, "canonical extraction does not match cached embeddings"
 
         for v in args.views:
-            sel = joint8.reshape(len(support_samples), n_max, -1)[:, :v, :].reshape(-1, joint8.shape[1])
-            sel_y = lab8.reshape(len(support_samples), n_max)[:, :v].reshape(-1)
-            record(f"views{v}", ep, evaluate_condition(sel, sel_y, *eval_args))
+            sel_b = bio8_np.reshape(len(support_samples), n_max, -1)[:, :v, :].reshape(-1, 512)
+            sel_d = dino8_np.reshape(len(support_samples), n_max, -1)[:, :v, :].reshape(-1, 384)
+            sel_y = lab8_np.reshape(len(support_samples), n_max)[:, :v].reshape(-1)
+            record(f"views{v}", ep, evaluate_condition(sel_b, sel_d, sel_y, *eval_args))
 
         # ---- C. replicate-8 control: canonical embedding tiled 8x (no diversity) ----
-        rep = np.repeat(joint[support_indices], 8, axis=0)
+        rep_b = np.repeat(bio_np[support_indices], 8, axis=0)
+        rep_d = np.repeat(dino_np[support_indices], 8, axis=0)
         rep_y = np.repeat(s_y_cached, 8)
-        record("replicate8", ep, evaluate_condition(rep, rep_y, *eval_args))
+        record("replicate8", ep, evaluate_condition(rep_b, rep_d, rep_y, *eval_args))
 
         # ---- B. type sweep: separate seeded 8-view extractions (geo / photo) ----
         if ep < args.type_episodes:
             for kind in ("geo", "photo"):
                 bk, dk, lk = extract_views(support_samples, models, device, 8, kind, seed=SEED + ep * 17 + 1000 * (1 if kind == "geo" else 2))
                 record(f"{kind}8", ep, evaluate_condition(
-                    torch.cat([bk, dk], dim=-1).numpy(), lk.numpy(), *eval_args))
+                    bk.cpu().numpy(), dk.cpu().numpy(), lk.cpu().numpy(), *eval_args))
 
         ep_meta.append(dict(ep=ep, canonical_view_max_abs_diff=canon_err,
                             episode_seconds=round(time.time() - t_ep, 1)))
-        print(f"[ep {ep + 1}/{args.episodes}] views8 ind/tr acc: "
-              f"{conditions['views8'][-1]['ind_acc_pct']:.2f}/{conditions['views8'][-1]['tr_acc_pct']:.2f} | "
-              f"alpha={conditions['views8'][-1]['lw_alpha']:.4f} | {time.time() - t_ep:.1f}s "
-              f"(total {time.time() - t_start:.0f}s)", flush=True)
+        print(f"[ep {ep + 1}/{args.episodes}] views8 ind/tr/casc acc: "
+              f"{conditions['views8'][-1]['ind_acc_pct']:.2f}/"
+              f"{conditions['views8'][-1]['tr_acc_pct']:.2f}/"
+              f"{conditions['views8'][-1]['casc_acc_pct']:.2f} | "
+              f"rho_b={conditions['views8'][-1]['rho_bio']:.4f} rho_d={conditions['views8'][-1]['rho_dino']:.4f} | "
+              f"{time.time() - t_ep:.1f}s (total {time.time() - t_start:.0f}s)", flush=True)
 
         # Incremental save so partial runs are never lost
         partial = dict(
+            date="2026-12-06",
+            method="Split-Fisher (512-D + 384-D, b=0.70, s_split=0.02) + Mahal_cal Cascade (tau=0.90, nohf)",
             protocol=dict(seed=SEED, seed_rule="42 + ep*17", k_shot=K_SHOT, scale=SCALE, w_lda=W_LDA,
+                          beta_h=BETA_H, tau_conf=TAU_CONF, nohf=True,
                           transductive=TRANS_DEFAULTS, episodes_requested=args.episodes,
                           episodes_completed=ep + 1, type_episodes=min(args.type_episodes, ep + 1),
                           views=args.views, device=str(device), cache=str(CACHE),
@@ -289,10 +309,9 @@ def main():
     print("\n=== AGGREGATE (mean +/- population std) ===", flush=True)
     for name, agg in ((k, v["aggregate"]) for k, v in result["conditions"].items()):
         print(f"{name:>11} (n={agg['n_episodes']:2d}): "
-              f"alpha={agg['lw_alpha_mean']:.4f}+/-{agg['lw_alpha_std']:.4f} | "
-              f"cond={agg['cov_cond_mean']:.3e} | "
-              f"ind={agg['ind_acc_pct_mean']:.2f}+/-{agg['ind_acc_pct_std']:.2f} | "
-              f"tr={agg['tr_acc_pct_mean']:.2f}+/-{agg['tr_acc_pct_std']:.2f}", flush=True)
+              f"rho_b={agg['rho_bio_mean']:.4f} rho_d={agg['rho_dino_mean']:.4f} | "
+              f"ind={agg['ind_acc_pct_mean']:.2f} | tr={agg['tr_acc_pct_mean']:.2f} | "
+              f"casc={agg['casc_acc_pct_mean']:.2f} (FNR {agg['casc_fnr_pct_mean']:.2f}%)", flush=True)
     print(f"\n[SUCCESS] saved {out_path} (total {result['total_seconds']}s)", flush=True)
 
 

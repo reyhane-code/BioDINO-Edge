@@ -104,6 +104,27 @@ def find_healthy_indices(class_names: List[str]) -> List[int]:
     return [i for i, name in enumerate(class_names) if "healthy" in name.lower()]
 
 
+_IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+
+
+def _list_images(folder: Path) -> List[Path]:
+    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in _IMG_EXTS)
+
+
+def compute_clean_test_mask(train_paths: List[str], test_paths: List[str]) -> Tuple[List[bool], List[str]]:
+    """Return (clean_mask, dup_test_paths) flagging test images whose MD5 matches any train image."""
+    import hashlib
+    tr_md5s = {hashlib.md5(Path(p).read_bytes()).hexdigest() for p in train_paths}
+    clean_mask, dup_paths = [], []
+    for p in test_paths:
+        md5 = hashlib.md5(Path(p).read_bytes()).hexdigest()
+        is_dup = md5 in tr_md5s
+        clean_mask.append(not is_dup)
+        if is_dup:
+            dup_paths.append(p)
+    return clean_mask, dup_paths
+
+
 def load_plantvillage(root: Path, k_shot: int = 5, seed: int = 42):
     """
     Loads PlantVillage novel subset (Apple, Grape, Potato; 11 classes).
@@ -157,18 +178,18 @@ def load_plantdoc(root: Path, k_shot: int = 5, seed: int = 42):
     if not train_dir or not test_dir:
         raise FileNotFoundError(f"PlantDoc train/test directories not found under {root}")
 
-    classes_train = sorted([d.name for d in train_dir.iterdir() if d.is_dir()])
-    classes_test = sorted([d.name for d in test_dir.iterdir() if d.is_dir()])
-    common_classes = sorted(list(set(classes_train).intersection(set(classes_test))))
+    tr_map = {d.name.replace(" ", "_"): d for d in train_dir.iterdir() if d.is_dir()}
+    te_map = {d.name.replace(" ", "_"): d for d in test_dir.iterdir() if d.is_dir()}
+    common_classes = sorted(set(tr_map) & set(te_map))
 
     rng = random.Random(seed)
     support_samples, query_samples = [], []
     for class_idx, class_name in enumerate(common_classes):
-        train_images = sorted(list((train_dir / class_name).glob("*.*")))
+        train_images = _list_images(tr_map[class_name])
         shuffled_train = train_images.copy()
         rng.shuffle(shuffled_train)
         support_samples.extend([(str(p), class_idx) for p in shuffled_train[:k_shot]])
-        query_samples.extend([(str(p), class_idx) for p in sorted(list((test_dir / class_name).glob("*.*")))])
+        query_samples.extend([(str(p), class_idx) for p in _list_images(te_map[class_name])])
 
     return support_samples, query_samples, common_classes, PLANTDOC_TAXONOMIC_PROMPTS
 

@@ -4,12 +4,12 @@ Audit Script 2: PlantDoc 27-Way 30-Seed Evaluation (#1b, #4),
 Equal-Coverage / Abstention Comparison (#1a), and INT8 8-View Crop-Guided Verification (#1c).
 ================================================================================================
 Uses:
-  - cache_artifacts/pd_all_8view_embeddings.pt (for 30-seed 27-way & 246-leaf dedup)
+  - cache_artifacts/pd_official_8view_embeddings.pt (Official PlantDoc 27-way 30-seed & dedup audit)
   - cache_artifacts/pv_novel_embeddings.pt (for PV equal-coverage abstention comparison)
   - cache_artifacts/biodino_mobile_int8.onnx & biodino_companion_int8.onnx (for INT8/8-view
     verification of hierarchical MoE / crop-guided mode)
 
-Outputs: experiments/paper_rerun/results/plantdoc_27way_30seed_and_cropguided_2026-11-30.json
+Outputs: experiments/paper_rerun/results/plantdoc_27way_30seed_and_cropguided_2026-12-06.json
 """
 
 import csv
@@ -37,20 +37,27 @@ for p in (str(ROOT), str(ROOT / "pipeline"), str(ROOT / "experiments" / "quantiz
 from pipeline.biodino_hierarchical_pipeline import evaluate_hierarchical_moe  # noqa: E402
 from pipeline.biodino_edge_pipeline import EdgeConfig  # noqa: E402
 from pipeline.core_math import (  # noqa: E402
+    S_CAL_DEFAULT,
+    S_SPLIT_DEFAULT,
+    apply_healthy_cost,
     calculate_shannon_confidence,
+    cascade_route,
     compute_class_prototypes,
-    compute_fisher_ensemble_probs,
-    fit_fisher_lda,
-    refine_transductive,
+    fit_split_mahalanobis,
 )
-from pipeline.data_engine import find_healthy_indices, load_plantdoc, load_plantvillage  # noqa: E402
+from pipeline.data_engine import (  # noqa: E402
+    compute_clean_test_mask,
+    find_healthy_indices,
+    load_plantdoc,
+    load_plantvillage,
+)
 import open_clip  # noqa: E402
 import run_quantization_accuracy as R  # noqa: E402
 
-OUT_PATH = Path(__file__).resolve().parent / "results" / "plantdoc_27way_30seed_and_cropguided_2026-11-30.json"
-PD_CACHE = ROOT / "cache_artifacts" / "pd_all_8view_embeddings.pt"
+OUT_PATH = Path(__file__).resolve().parent / "results" / "plantdoc_27way_30seed_and_cropguided_2026-12-06.json"
+PD_OFFICIAL_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
+PD_CACHE = ROOT / "cache_artifacts" / "pd_official_8view_embeddings.pt"
 PV_CACHE = ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
-MANIFEST_CSV = Path(__file__).resolve().parent / "plantdoc_split_manifest.csv"
 
 SEED = 42
 K_SHOT = 5
@@ -60,7 +67,8 @@ SCALE = 20.0
 W_TEXT = 0.20
 W_BASE = 0.65
 W_LDA = 0.75
-TAU = 0.35
+BETA_H = 0.70
+TAU = 0.90
 
 PD_HEALTHY_NAMES = {
     "Apple_leaf", "Bell_pepper_leaf", "Blueberry_leaf", "Cherry_leaf",
@@ -169,13 +177,13 @@ def run_30seed_27way() -> Dict:
     te_paths = pd_cache["test_paths"]
     text_protos = pd_cache["text_protos"]
 
-    # Identify 6 MD5 duplicates from manifest
-    rows = list(csv.DictReader(open(MANIFEST_CSV, encoding="utf-8")))
-    train_md5s = {r["md5"] for r in rows if r["split"] == "train"}
-    dup_rels = {r["relative_path"] for r in rows if r["split"] == "test" and r["md5"] in train_md5s}
-    te_rels = [str(Path(p).relative_to(ROOT / "plantdoc")) for p in te_paths]
-    clean_mask = np.array([rel not in dup_rels for rel in te_rels], dtype=bool)
-    assert int(clean_mask.sum()) == 246
+    if "clean_test_mask" in pd_cache:
+        clean_mask = pd_cache["clean_test_mask"].numpy().astype(bool)
+    else:
+        cm_list, _ = compute_clean_test_mask(pd_cache["train_paths"], te_paths)
+        clean_mask = np.array(cm_list, dtype=bool)
+    n_all = int(len(te_y))
+    n_clean = int(clean_mask.sum())
 
     healthy_idx = [i for i, c in enumerate(classes) if c in PD_HEALTHY_NAMES]
     species_arr = np.array([species_of(c) for c in classes])
@@ -186,15 +194,16 @@ def run_30seed_27way() -> Dict:
     te_joint_np = te_joint.numpy()
 
     methods = [
-        "static_blend", "fisher_inductive", "fisher_trans_w1", "fisher_trans_w2",
-        "cascaded_w1", "cascaded_static_blend", "text_only", "dino_only", "bio_only",
+        "static_blend", "static_blend_b070", "tier1_mahal_cal_b070",
+        "split_ind_b070", "split_tr_b070", "casc_b070_t090_nohf",
+        "text_only", "dino_only", "bio_only",
     ]
     per_seed = {m: [] for m in methods}
-    per_seed_clean = {"static_blend": [], "fisher_inductive": [], "fisher_trans_w1": []}
+    per_seed_clean = {"static_blend": [], "static_blend_b070": [], "split_ind_b070": [], "split_tr_b070": [], "casc_b070_t090_nohf": []}
     fast_exits = []
     hier_crop_guided, hier_hard_top1, hier_router_top1 = [], [], []
     cov_grid = [0.20, 0.40, 0.60, 0.80, 1.00]
-    eq_cov_records = {"gate_matched": [], **{str(c): {"static_blend": [], "fisher_trans_w1": [], "cascaded_w1": []} for c in cov_grid}}
+    eq_cov_records = {"gate_matched": [], **{str(c): {"static_blend": [], "split_tr_b070": [], "casc_b070_t090_nohf": []} for c in cov_grid}}
 
     for ep in range(N_SEEDS):
         rng = random.Random(SEED + ep * 17)
@@ -216,81 +225,63 @@ def run_30seed_27way() -> Dict:
         bl = SCALE * (te_bio @ bp.t())
         tl = SCALE * (te_bio @ text_protos.t())
 
-        t1_prob = F.softmax(dl, dim=-1)
-        t1_conf = calculate_shannon_confidence(t1_prob, C)
-        fast_mask = (t1_conf >= TAU).numpy()
+        blend_prob = F.softmax(W_BASE * bl + (1.0 - W_BASE) * dl, dim=-1).numpy()
+        blend_b070_prob = apply_healthy_cost(blend_prob, healthy_idx, BETA_H)
+
+        sp = fit_split_mahalanobis(
+            sb, sd, sy_np, te_bio, te_dino, text_protos, C,
+            support_weight=1, max_anchors=2, conf_threshold=None,
+            s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT, scale=SCALE, w_lda=W_LDA,
+        )
+        t1_b070_prob = apply_healthy_cost(sp["t1_prob_raw"], healthy_idx, BETA_H)
+        split_ind_prob = apply_healthy_cost(sp["split_ind_prob"], healthy_idx, BETA_H)
+        split_tr_prob = apply_healthy_cost(sp["split_tr_prob"], healthy_idx, BETA_H)
+        casc = cascade_route(sp["t1_prob_raw"], sp["split_tr_prob"], healthy_idx, C,
+                             beta_h=BETA_H, tau_conf=TAU, nohf=True)
+        casc_prob = casc["casc_prob"]
+        fast_mask = casc["fast_mask"]
         fast_exits.append(float(100.0 * fast_mask.mean()))
 
-        blend_logits = W_BASE * bl + (1.0 - W_BASE) * dl
-        blend_prob = F.softmax(blend_logits, dim=-1)
-        blend_pred = blend_prob.argmax(dim=-1).numpy()
-
-        W, b, _ = fit_fisher_lda(sj, sy_np, device="cpu")
-        ind_prob, _, text_prob = compute_fisher_ensemble_probs(
-            fisher_weights=W, fisher_biases=b, joint_features=te_joint,
-            bioclip_features=te_bio, text_prototypes=text_protos,
-            scale=SCALE, w_lda=W_LDA, device="cpu",
-        )
-        ind_pred = ind_prob.argmax(dim=-1).numpy()
-
-        tr1_pred, tr1_prob, _ = refine_transductive(
-            support_features=sj, support_labels=sy_np, query_features=te_joint,
-            initial_preds=ind_pred, confidences=ind_prob.max(dim=-1).values,
-            text_prob=text_prob, n_classes=C, support_weight=1, max_anchors=2,
-            conf_threshold=None, device="cpu", w_lda=W_LDA,
-        )
-        tr2_pred, tr2_prob, _ = refine_transductive(
-            support_features=sj, support_labels=sy_np, query_features=te_joint,
-            initial_preds=ind_pred, confidences=ind_prob.max(dim=-1).values,
-            text_prob=text_prob, n_classes=C, support_weight=2, max_anchors=2,
-            conf_threshold=None, device="cpu", w_lda=W_LDA,
-        )
-
-        casc_prob = tr1_prob.clone()
-        casc_prob[fast_mask] = t1_prob[fast_mask]
-        casc_pred = casc_prob.argmax(dim=-1).numpy()
-
-        casc_sb_prob = blend_prob.clone()
-        casc_sb_prob[fast_mask] = t1_prob[fast_mask]
-        casc_sb_pred = casc_sb_prob.argmax(dim=-1).numpy()
-
-        preds_probs = {
-            "static_blend": (blend_pred, blend_prob.numpy()),
-            "fisher_inductive": (ind_pred, ind_prob.numpy()),
-            "fisher_trans_w1": (tr1_pred, tr1_prob.numpy()),
-            "fisher_trans_w2": (tr2_pred, tr2_prob.numpy()),
-            "cascaded_w1": (casc_pred, casc_prob.numpy()),
-            "cascaded_static_blend": (casc_sb_pred, casc_sb_prob.numpy()),
-            "text_only": (tl.argmax(-1).numpy(), F.softmax(tl, dim=-1).numpy()),
-            "dino_only": (dl.argmax(-1).numpy(), t1_prob.numpy()),
-            "bio_only": (bl.argmax(-1).numpy(), F.softmax(bl, dim=-1).numpy()),
+        probs_map = {
+            "static_blend": blend_prob,
+            "static_blend_b070": blend_b070_prob,
+            "tier1_mahal_cal_b070": t1_b070_prob,
+            "split_ind_b070": split_ind_prob,
+            "split_tr_b070": split_tr_prob,
+            "casc_b070_t090_nohf": casc_prob,
+            "text_only": F.softmax(tl, dim=-1).numpy(),
+            "dino_only": F.softmax(dl, dim=-1).numpy(),
+            "bio_only": F.softmax(bl, dim=-1).numpy(),
         }
+        preds_probs = {k: (pb.argmax(axis=-1), pb) for k, pb in probs_map.items()}
         for m, (pr, pb) in preds_probs.items():
             per_seed[m].append(eval_metrics(pr, pb, te_y, healthy_idx, species_arr, C))
 
-        # Sanitized 246-leaf subset
-        for m in ("static_blend", "fisher_inductive", "fisher_trans_w1"):
+        # Deduplicated clean official subset
+        for m in per_seed_clean:
             pr, pb = preds_probs[m]
             per_seed_clean[m].append(eval_metrics(pr[clean_mask], pb[clean_mask], te_y[clean_mask], healthy_idx, species_arr, C))
 
         # Equal-coverage / abstention comparison
         cov_t1 = float(fast_mask.mean())
+        t1_pred = t1_b070_prob.argmax(axis=-1)
+        blend_pred, tr_pred, casc_pred = preds_probs["static_blend"][0], preds_probs["split_tr_b070"][0], preds_probs["casc_b070_t090_nohf"][0]
         if cov_t1 > 0:
-            sb_scores = calculate_shannon_confidence(blend_prob, C).numpy()
-            tr_scores = calculate_shannon_confidence(tr1_prob, C).numpy()
+            sb_scores = calculate_shannon_confidence(torch.from_numpy(blend_prob).float(), C).numpy()
+            tr_scores = calculate_shannon_confidence(torch.from_numpy(split_tr_prob).float(), C).numpy()
             eq_cov_records["gate_matched"].append({
                 "coverage_pct": 100.0 * cov_t1,
-                "tier1_gate_acc": float(np.mean(dl.argmax(-1).numpy()[fast_mask] == te_y[fast_mask]) * 100.0),
+                "tier1_gate_acc": float(np.mean(t1_pred[fast_mask] == te_y[fast_mask]) * 100.0),
                 "static_blend_at_same_cov": selective_at_coverage(sb_scores, blend_pred, te_y, healthy_idx, cov_t1)["acc"],
-                "fisher_trans_at_same_cov": selective_at_coverage(tr_scores, tr1_pred, te_y, healthy_idx, cov_t1)["acc"],
+                "split_tr_at_same_cov": selective_at_coverage(tr_scores, tr_pred, te_y, healthy_idx, cov_t1)["acc"],
             })
-        sb_mp = blend_prob.numpy().max(axis=-1)
-        tr_mp = tr1_prob.numpy().max(axis=-1)
-        ca_mp = casc_prob.numpy().max(axis=-1)
+        sb_mp = blend_prob.max(axis=-1)
+        tr_mp = split_tr_prob.max(axis=-1)
+        ca_mp = casc_prob.max(axis=-1)
         for cov in cov_grid:
             eq_cov_records[str(cov)]["static_blend"].append(selective_at_coverage(sb_mp, blend_pred, te_y, healthy_idx, cov)["acc"])
-            eq_cov_records[str(cov)]["fisher_trans_w1"].append(selective_at_coverage(tr_mp, tr1_pred, te_y, healthy_idx, cov)["acc"])
-            eq_cov_records[str(cov)]["cascaded_w1"].append(selective_at_coverage(ca_mp, casc_pred, te_y, healthy_idx, cov)["acc"])
+            eq_cov_records[str(cov)]["split_tr_b070"].append(selective_at_coverage(tr_mp, tr_pred, te_y, healthy_idx, cov)["acc"])
+            eq_cov_records[str(cov)]["casc_b070_t090_nohf"].append(selective_at_coverage(ca_mp, casc_pred, te_y, healthy_idx, cov)["acc"])
 
         # Hierarchical MoE / Crop-Guided across 30 seeds
         h_res = evaluate_hierarchical_moe(sj, sy_np, te_joint_np, te_y.tolist(), classes, cfg, device="cpu")
@@ -311,32 +302,42 @@ def run_30seed_27way() -> Dict:
     summary_clean = {m: summarize(per_seed_clean[m]) for m in per_seed_clean}
 
     acc_sb = np.array([r["acc"] for r in per_seed["static_blend"]])
-    acc_fi = np.array([r["acc"] for r in per_seed["fisher_inductive"]])
-    acc_ft1 = np.array([r["acc"] for r in per_seed["fisher_trans_w1"]])
+    acc_sb07 = np.array([r["acc"] for r in per_seed["static_blend_b070"]])
+    acc_ind = np.array([r["acc"] for r in per_seed["split_ind_b070"]])
+    acc_tr = np.array([r["acc"] for r in per_seed["split_tr_b070"]])
+    acc_ca = np.array([r["acc"] for r in per_seed["casc_b070_t090_nohf"]])
     f1_sb = np.array([r["f1"] for r in per_seed["static_blend"]])
-    f1_ft1 = np.array([r["f1"] for r in per_seed["fisher_trans_w1"]])
+    f1_tr = np.array([r["f1"] for r in per_seed["split_tr_b070"]])
+    f1_ca = np.array([r["f1"] for r in per_seed["casc_b070_t090_nohf"]])
     fnr_sb = np.array([r["fnr"] for r in per_seed["static_blend"]])
-    fnr_ft1 = np.array([r["fnr"] for r in per_seed["fisher_trans_w1"]])
+    fnr_sb07 = np.array([r["fnr"] for r in per_seed["static_blend_b070"]])
+    fnr_tr = np.array([r["fnr"] for r in per_seed["split_tr_b070"]])
+    fnr_ca = np.array([r["fnr"] for r in per_seed["casc_b070_t090_nohf"]])
 
     paired = {
-        "fisher_ind_vs_static_blend_acc": paired_stats(acc_sb, acc_fi, "fisher_inductive minus static_blend (acc)"),
-        "fisher_trans_w1_vs_static_blend_acc": paired_stats(acc_sb, acc_ft1, "fisher_trans_w1 minus static_blend (acc)"),
-        "fisher_trans_w1_vs_fisher_ind_acc": paired_stats(acc_fi, acc_ft1, "fisher_trans_w1 minus fisher_inductive (acc)"),
-        "fisher_trans_w1_vs_static_blend_f1": paired_stats(f1_sb, f1_ft1, "fisher_trans_w1 minus static_blend (f1)"),
-        "fisher_trans_w1_vs_static_blend_fnr": paired_stats(fnr_sb, fnr_ft1, "fisher_trans_w1 minus static_blend (fnr)"),
+        "split_ind_vs_static_blend_acc": paired_stats(acc_sb, acc_ind, "split_ind_b070 minus static_blend (acc)"),
+        "split_tr_vs_static_blend_acc": paired_stats(acc_sb, acc_tr, "split_tr_b070 minus static_blend (acc)"),
+        "split_tr_vs_static_blend_b070_acc": paired_stats(acc_sb07, acc_tr, "split_tr_b070 minus static_blend_b070 (acc)"),
+        "casc_vs_static_blend_acc": paired_stats(acc_sb, acc_ca, "casc_b070_t090_nohf minus static_blend (acc)"),
+        "split_tr_vs_split_ind_acc": paired_stats(acc_ind, acc_tr, "split_tr_b070 minus split_ind_b070 (acc)"),
+        "split_tr_vs_static_blend_f1": paired_stats(f1_sb, f1_tr, "split_tr_b070 minus static_blend (f1)"),
+        "casc_vs_static_blend_f1": paired_stats(f1_sb, f1_ca, "casc_b070_t090_nohf minus static_blend (f1)"),
+        "split_tr_vs_static_blend_fnr": paired_stats(fnr_sb, fnr_tr, "split_tr_b070 minus static_blend (fnr)"),
+        "casc_vs_static_blend_fnr": paired_stats(fnr_sb, fnr_ca, "casc_b070_t090_nohf minus static_blend (fnr)"),
+        "casc_vs_static_blend_b070_fnr": paired_stats(fnr_sb07, fnr_ca, "casc_b070_t090_nohf minus static_blend_b070 (fnr)"),
     }
 
     eq_summary = {
         "gate_matched": {
             k: dict(mean=float(np.mean([r[k] for r in eq_cov_records["gate_matched"]])),
                     std=float(np.std([r[k] for r in eq_cov_records["gate_matched"]])))
-            for k in ("coverage_pct", "tier1_gate_acc", "static_blend_at_same_cov", "fisher_trans_at_same_cov")
+            for k in ("coverage_pct", "tier1_gate_acc", "static_blend_at_same_cov", "split_tr_at_same_cov")
         } if eq_cov_records["gate_matched"] else None,
         "coverage_sweep": {
             str(cov): {
                 m: dict(mean=float(np.mean(eq_cov_records[str(cov)][m])),
                         std=float(np.std(eq_cov_records[str(cov)][m])))
-                for m in ("static_blend", "fisher_trans_w1", "cascaded_w1")
+                for m in ("static_blend", "split_tr_b070", "casc_b070_t090_nohf")
             }
             for cov in cov_grid
         },
@@ -352,8 +353,10 @@ def run_30seed_27way() -> Dict:
     return dict(
         n_seeds=N_SEEDS,
         seed_rule="42 + 17*ep",
-        summary_252=summary,
-        summary_246_sanitized=summary_clean,
+        n_test_all=n_all,
+        n_test_clean=n_clean,
+        summary_official_all=summary,
+        summary_clean_dedup=summary_clean,
         paired=paired,
         equal_coverage_comparison=eq_summary,
         hierarchical_moe_30seed=hier_30,
@@ -389,49 +392,40 @@ def run_pv_equal_coverage() -> Dict:
     bp = F.normalize((1.0 - W_TEXT) * compute_class_prototypes(sb, sy, C) + W_TEXT * text_protos, dim=-1)
     dl = SCALE * (qd @ dp.t())
     bl = SCALE * (qb @ bp.t())
-    t1_prob = F.softmax(dl, dim=-1)
-    t1_conf = calculate_shannon_confidence(t1_prob, C).numpy()
-    fast_mask = t1_conf >= TAU
-    cov_gate = float(fast_mask.mean())
-
+    # ---- PV Equal-Coverage (8-view canonical) with new Mahal_cal + Split-Fisher ----
     blend_prob = F.softmax(W_BASE * bl + (1.0 - W_BASE) * dl, dim=-1)
-    blend_pred = blend_prob.argmax(dim=-1).numpy()
-
-    sj = torch.cat([sb, sd], dim=-1).numpy()
-    W, b, _ = fit_fisher_lda(sj, sy.numpy(), device="cpu")
-    ind_prob, _, text_prob = compute_fisher_ensemble_probs(
-        fisher_weights=W, fisher_biases=b, joint_features=qj,
-        bioclip_features=qb, text_prototypes=text_protos,
-        scale=SCALE, w_lda=W_LDA, device="cpu",
-    )
-    ind_pred = ind_prob.argmax(dim=-1).numpy()
-    tr_pred, tr_prob, _ = refine_transductive(
-        support_features=sj, support_labels=sy.numpy(), query_features=qj,
-        initial_preds=ind_pred, confidences=ind_prob.max(dim=-1).values,
-        text_prob=text_prob, n_classes=C, support_weight=3, max_anchors=20,
-        conf_threshold=0.70, device="cpu", w_lda=W_LDA,
-    )
-
+    blend_pred = blend_prob.argmax(-1).numpy()
     sb_shannon = calculate_shannon_confidence(blend_prob, C).numpy()
-    tr_shannon = calculate_shannon_confidence(tr_prob, C).numpy()
+    sp = fit_split_mahalanobis(
+        sb, sd, sy.numpy(), qb, qd, text_protos, C,
+        support_weight=3, max_anchors=20, conf_threshold=0.70,
+        s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT, scale=SCALE, w_lda=W_LDA,
+    )
+    split_tr_adj = apply_healthy_cost(sp["split_tr_prob"], healthy_idx, BETA_H)
+    casc = cascade_route(sp["t1_prob_raw"], sp["split_tr_prob"], healthy_idx, C,
+                         beta_h=BETA_H, tau_conf=TAU, nohf=True)
+    fast_mask = casc["fast_mask"]
+    cov_gate = float(fast_mask.mean())
+    tr_shannon = calculate_shannon_confidence(torch.from_numpy(split_tr_adj).float(), C).numpy()
 
     return {
         "gate_coverage_pct": float(100.0 * cov_gate),
-        "tier1_gate_acc": float(np.mean(dl.argmax(-1).numpy()[fast_mask] == qy[fast_mask]) * 100.0),
+        "tier1_gate_acc": float(np.mean(casc["t1_adj"].argmax(-1)[fast_mask] == qy[fast_mask]) * 100.0) if fast_mask.any() else None,
         "static_blend_at_gate_cov_shannon": selective_at_coverage(sb_shannon, blend_pred, qy, healthy_idx, cov_gate),
-        "fisher_trans_at_gate_cov_shannon": selective_at_coverage(tr_shannon, tr_pred, qy, healthy_idx, cov_gate),
+        "split_tr_at_gate_cov_shannon": selective_at_coverage(tr_shannon, split_tr_adj.argmax(-1), qy, healthy_idx, cov_gate),
         "full_coverage": {
             "static_blend_acc": float(np.mean(blend_pred == qy) * 100.0),
-            "fisher_trans_acc": float(np.mean(tr_pred == qy) * 100.0),
+            "split_tr_b070_acc": float(np.mean(split_tr_adj.argmax(-1) == qy) * 100.0),
         },
     }
 
 
 def run_int8_8view_cropguided() -> Dict:
-    """Verifies crop-guided & hierarchical MoE on deployed INT8 ONNX binaries + 8-view support (seed=42)."""
+    """Verifies crop-guided & Split-Fisher on deployed INT8 ONNX binaries + Official PlantDoc."""
     t0 = time.time()
-    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc", k_shot=K_SHOT, seed=SEED)
+    sup, qry, classes, prompts = load_plantdoc(PD_OFFICIAL_ROOT, k_shot=K_SHOT, seed=SEED)
     C = len(classes)
+    healthy_idx = [i for i, c in enumerate(classes) if c in PD_HEALTHY_NAMES]
 
     dino_tf, bioclip_tf, dino_cfg = R.build_transforms()
     dino_aug = R.aug_pipeline(dino_cfg["mean"], dino_cfg["std"])
@@ -491,19 +485,15 @@ def run_int8_8view_cropguided() -> Dict:
     bl = SCALE * (torch.tensor(qb) @ bp.t())
     blend_pred = (W_BASE * bl + (1.0 - W_BASE) * dl).argmax(-1).numpy()
 
-    W, b, _ = fit_fisher_lda(sj, s_y, device="cpu")
-    ens, _, tp = compute_fisher_ensemble_probs(
-        fisher_weights=W, fisher_biases=b, joint_features=torch.tensor(qj),
-        bioclip_features=torch.tensor(qb), text_prototypes=text_protos,
-        scale=SCALE, w_lda=W_LDA, device="cpu",
+    sp = fit_split_mahalanobis(
+        sb, sd, s_y, qb, qd, text_protos, C,
+        support_weight=1, max_anchors=2, conf_threshold=None,
+        s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT, scale=SCALE, w_lda=W_LDA,
     )
-    ind_pred = ens.argmax(-1).numpy()
-    tr_pred, _, _ = refine_transductive(
-        support_features=sj, support_labels=s_y, query_features=torch.tensor(qj),
-        initial_preds=ind_pred, confidences=ens.max(-1).values, text_prob=tp,
-        n_classes=C, support_weight=1, max_anchors=2, conf_threshold=None,
-        device="cpu", w_lda=W_LDA,
-    )
+    ind_pred = apply_healthy_cost(sp["split_ind_prob"], healthy_idx, BETA_H).argmax(-1)
+    tr_pred = apply_healthy_cost(sp["split_tr_prob"], healthy_idx, BETA_H).argmax(-1)
+    casc_pred = cascade_route(sp["t1_prob_raw"], sp["split_tr_prob"], healthy_idx, C,
+                              beta_h=BETA_H, tau_conf=TAU, nohf=True)["casc_prob"].argmax(-1)
 
     return {
         "precision": "int8_onnx",
@@ -512,8 +502,9 @@ def run_int8_8view_cropguided() -> Dict:
         "n_queries": int(len(q_y)),
         "flat_27way": {
             "static_blend_acc": float(accuracy_score(q_y, blend_pred) * 100.0),
-            "fisher_inductive_acc": float(accuracy_score(q_y, ind_pred) * 100.0),
-            "fisher_transductive_acc": float(accuracy_score(q_y, tr_pred) * 100.0),
+            "split_ind_b070_acc": float(accuracy_score(q_y, ind_pred) * 100.0),
+            "split_tr_b070_acc": float(accuracy_score(q_y, tr_pred) * 100.0),
+            "casc_b070_t090_nohf_acc": float(accuracy_score(q_y, casc_pred) * 100.0),
         },
         "hierarchical_moe": hier_res,
         "runtime_seconds": round(time.time() - t0, 1),
@@ -522,30 +513,33 @@ def run_int8_8view_cropguided() -> Dict:
 
 def main():
     t0 = time.time()
-    print("[1/3] Running PlantDoc 27-way 30-seed stress test + equal-coverage...", flush=True)
+    print("[1/3] Running Official PlantDoc 27-way 30-seed stress test + equal-coverage...", flush=True)
     pd_30 = run_30seed_27way()
-    s252 = pd_30["summary_252"]
-    print(f"    Static Blend:  {s252['static_blend']['acc']['mean']:.2f} +/- {s252['static_blend']['acc']['std']:.2f} "
-          f"(F1 {s252['static_blend']['f1']['mean']:.2f}, FNR {s252['static_blend']['fnr']['mean']:.2f}%, ECE {s252['static_blend']['ece']['mean']:.2f}%)", flush=True)
-    print(f"    Fisher Ind:    {s252['fisher_inductive']['acc']['mean']:.2f} +/- {s252['fisher_inductive']['acc']['std']:.2f}", flush=True)
-    print(f"    Fisher Trans1: {s252['fisher_trans_w1']['acc']['mean']:.2f} +/- {s252['fisher_trans_w1']['acc']['std']:.2f} "
-          f"(F1 {s252['fisher_trans_w1']['f1']['mean']:.2f}, FNR {s252['fisher_trans_w1']['fnr']['mean']:.2f}%)", flush=True)
-    print(f"    Paired Trans1 vs Blend: diff={pd_30['paired']['fisher_trans_w1_vs_static_blend_acc']['mean_diff_pp']:+.2f} pp "
-          f"p={pd_30['paired']['fisher_trans_w1_vs_static_blend_acc']['paired_p']:.3e}", flush=True)
+    s_all = pd_30["summary_official_all"]
+    print(f"    Static Blend:    {s_all['static_blend']['acc']['mean']:.2f} +/- {s_all['static_blend']['acc']['std']:.2f} "
+          f"(F1 {s_all['static_blend']['f1']['mean']:.2f}, FNR {s_all['static_blend']['fnr']['mean']:.2f}%, ECE {s_all['static_blend']['ece']['mean']:.2f}%)", flush=True)
+    print(f"    Split Ind b0.70: {s_all['split_ind_b070']['acc']['mean']:.2f} +/- {s_all['split_ind_b070']['acc']['std']:.2f} "
+          f"(FNR {s_all['split_ind_b070']['fnr']['mean']:.2f}%)", flush=True)
+    print(f"    Split Tr b0.70:  {s_all['split_tr_b070']['acc']['mean']:.2f} +/- {s_all['split_tr_b070']['acc']['std']:.2f} "
+          f"(F1 {s_all['split_tr_b070']['f1']['mean']:.2f}, FNR {s_all['split_tr_b070']['fnr']['mean']:.2f}%)", flush=True)
+    print(f"    Casc b0.70 nohf: {s_all['casc_b070_t090_nohf']['acc']['mean']:.2f} +/- {s_all['casc_b070_t090_nohf']['acc']['std']:.2f} "
+          f"(FNR {s_all['casc_b070_t090_nohf']['fnr']['mean']:.2f}%)", flush=True)
+    print(f"    Paired SplitTr vs Blend: diff={pd_30['paired']['split_tr_vs_static_blend_acc']['mean_diff_pp']:+.2f} pp "
+          f"p={pd_30['paired']['split_tr_vs_static_blend_acc']['paired_p']:.3e}", flush=True)
 
     print("[2/3] Running PlantVillage equal-coverage comparison...", flush=True)
     pv_eq = run_pv_equal_coverage()
     print(f"    PV gate cov={pv_eq['gate_coverage_pct']:.2f}% | T1 gate={pv_eq['tier1_gate_acc']:.2f}% | "
           f"Blend@same_cov={pv_eq['static_blend_at_gate_cov_shannon']['acc']:.2f}%", flush=True)
 
-    print("[3/3] Verifying Hierarchical MoE / Crop-Guided on INT8 ONNX + 8-view...", flush=True)
+    print("[3/3] Verifying Hierarchical MoE / Crop-Guided on INT8 ONNX + 8-view Official PD...", flush=True)
     int8_hier = run_int8_8view_cropguided()
     print(f"    INT8 router top1={int8_hier['hierarchical_moe']['router_accuracy']['top1']:.2f}% | "
           f"crop_guided={int8_hier['hierarchical_moe']['crop_guided']['accuracy']:.2f}% | "
           f"hard_router={int8_hier['hierarchical_moe']['hard_router_top1']['accuracy']:.2f}%", flush=True)
 
     payload = {
-        "date": "2026-11-30",
+        "date": "2026-12-06",
         "plantdoc_27way_30seed": pd_30,
         "plantvillage_equal_coverage": pv_eq,
         "plantdoc_int8_8view_hierarchical_moe": int8_hier,

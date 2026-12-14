@@ -61,45 +61,17 @@ SUPPORT_WEIGHT = 1
 MAX_ANCHORS = 2
 TAU = 0.35
 
-# Folder containing train/ and test/ for the working PlantDoc redistribution.
-PD_ROOT = ROOT / "plantdoc"
-MANIFEST = ROOT / "experiments" / "paper_rerun" / "plantdoc_split_manifest.csv"
+# Official PlantDoc directory containing train/ and test/.
+PD_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
 OUT_DIR = HERE / "results"
 
 
 # ---------------------------------------------------------------------- loading
-def load_from_manifest(manifest, pd_root, k_shot, seed):
-    """Rebuild the exact working split described by the manifest CSV.
-
-    Mirrors pipeline.data_engine.load_plantdoc: one shared RNG advances across
-    classes in sorted order; the first k_shot shuffled train images per class
-    form the support, all test images form the query.
-
-    The manifest covers the full 2,922-image redistribution, which includes the
-    training-only 'Tomato two-spotted spider mites' class (2 images) that the
-    paper drops. Only classes present in BOTH splits are kept, giving the
-    documented 27-class, 2,668 train / 252 test benchmark.
-    """
-    with open(manifest, encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
-    by_split = {"train": {}, "test": {}}
-    for r in rows:
-        by_split[r["split"]].setdefault(r["class"], []).append(
-            pd_root / r["relative_path"].replace("\\", "/")
-        )
-
-    classes = sorted(set(by_split["train"]) & set(by_split["test"]))
-
-    rng = random.Random(seed)
-    support, query = [], []
-    for idx, name in enumerate(classes):
-        train_imgs = sorted(by_split["train"][name])
-        shuffled = train_imgs.copy()
-        rng.shuffle(shuffled)
-        support.extend([(str(p), idx) for p in shuffled[:k_shot]])
-        query.extend([(str(p), idx) for p in sorted(by_split["test"][name])])
-
-    return support, query, classes
+def load_official_plantdoc(pd_root, k_shot, seed):
+    """Load Official PlantDoc train/test via pipeline.data_engine.load_plantdoc."""
+    from pipeline.data_engine import load_plantdoc
+    sup, qry, classes, _ = load_plantdoc(pd_root, k_shot=k_shot, seed=seed)
+    return sup, qry, classes
 
 
 # -------------------------------------------------------------------- features
@@ -236,10 +208,7 @@ def run_5way(sd, sb, s_y, qd, qb, q_y, text_protos, n_classes):
 def main():
     t0 = time.time()
 
-    if not MANIFEST.exists():
-        raise SystemExit(f"Missing split manifest: {MANIFEST}")
-
-    sup, qry, classes = load_from_manifest(MANIFEST, PD_ROOT, K_SHOT, SEED)
+    sup, qry, classes = load_official_plantdoc(PD_ROOT, K_SHOT, SEED)
     n_classes = len(classes)
 
     missing_prompts = [c for c in classes if c not in PROMPTS]

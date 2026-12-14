@@ -118,7 +118,7 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 PROJECT_ROOT = _PROJECT_ROOT
 PLANTVILLAGE_ROOT = PROJECT_ROOT / "plantvillage"
-PLANTDOC_ROOT = PROJECT_ROOT / "plantdoc"
+PLANTDOC_ROOT = PROJECT_ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
 CACHE_DIR = PROJECT_ROOT / "cache_artifacts"
 CACHE_DIR.mkdir(exist_ok=True)
 RESULTS_FILE = PROJECT_ROOT / "biodino_edge_results.json"

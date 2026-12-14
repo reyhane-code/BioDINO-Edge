@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""PlantDoc 27-way: both methods inside a single harness.
+"""One harness, both methods, PlantDoc 27-way: removes the 51.19/50.79 split.
 
-Earlier runs produced transductive BioDINO-Edge at 51.19% (ladder harness) and
-50.79% (fair-comparison harness) for the same quantity. This script computes
-both methods in the ladder code path so the table has one source.
+Why this file exists. The paper reports 51.19% for transductive BioDINO-Edge on
+PlantDoc 27-way in one table (from the ladder run) and 50.79% in another (from the
+fair-comparison harness). Two numbers for the same quantity is exactly what a
+reviewer flags, and the earlier footnote only explained the 5-way pair, not this
+one. This script computes BOTH methods inside the ladder's code path so the
+table has a single source and a single set of numbers.
 
 Output: experiments/quantization_accuracy/results/plantdoc_ladder_plus_lap_2026-11-18.json
 """
@@ -40,7 +43,7 @@ LAM = 2.0
 
 def main():
     t0 = time.time()
-    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc", k_shot=5, seed=42)
+    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master", k_shot=5, seed=42)
     n_classes = len(classes)
     print(f"[PD] support={len(sup)} query={len(qry)} classes={n_classes}", flush=True)
 

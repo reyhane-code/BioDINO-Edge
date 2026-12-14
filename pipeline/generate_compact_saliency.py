@@ -80,17 +80,18 @@ def build_compact_saliency():
     pv_color = PROJECT_ROOT / "plantvillage" / "plantvillage dataset" / "color"
     pd_dir = PROJECT_ROOT / "pipeline" / "plantdoc_samples"
     
+    pd_official_root = PROJECT_ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
     pd_apple = pd_dir / "apple_rust_leaf_10.jpg"
     if not pd_apple.exists():
-        pd_apple = PROJECT_ROOT / "plantdoc" / "test" / "Apple_rust_leaf" / "test_Apple rust leaf_10.jpg"
+        pd_apple = pd_official_root / "test" / "Apple rust leaf" / "test_Apple rust leaf_10.jpg"
 
     pd_blight = pd_dir / "potato_late_blight_0_1421_0.jpeg"
     if not pd_blight.exists():
-        pd_blight = PROJECT_ROOT / "plantdoc" / "test" / "Potato_leaf_late_blight" / "test_Potato leaf late blight_1.jpg"
+        pd_blight = pd_official_root / "test" / "Potato leaf late blight" / "test_Potato leaf late blight_1.jpg"
 
     pd_grape = pd_dir / "grape_leaf_black_rot_4.jpg"
     if not pd_grape.exists():
-        pd_grape = PROJECT_ROOT / "plantdoc" / "test" / "grape_leaf_black_rot" / "test_grape leaf black rot_4.jpg"
+        pd_grape = pd_official_root / "test" / "grape leaf black rot" / "test_grape leaf black rot_4.jpg"
 
     cases = [
         {

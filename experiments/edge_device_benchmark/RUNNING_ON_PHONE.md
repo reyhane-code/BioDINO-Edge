@@ -14,8 +14,8 @@ Everything is already built. You only need a phone, a USB cable, and to run one 
 |---|---|
 | Android phone | 64-bit ARM (`arm64-v8a`), Android 7.0 (API 24) or newer. Most phones from 2019+ qualify. |
 | USB cable | Data-capable (not charge-only). |
-| Benchmark APK | Built: `android_app\app\build\outputs\apk\benchmark\BioDINO-Edge-v1.0.1-benchmark.apk` |
-| Tier-2 companion model | Present: `biodino_companion_int8.onnx` (85.3 MB, repo root) |
+| Benchmark APK | Build with `cd android_app; .\gradlew.bat assembleBenchmark` → `android_app\app\build\outputs\apk\benchmark\BioDINO-Edge-v1.0.1-benchmark.apk` |
+| Tier-2 companion model | Present: `biodino_companion_int8.onnx` (repo root or `cache_artifacts\`) |
 | adb | Present in your Android SDK; the script finds it automatically. |
 | Python | The repo `.venv` is used automatically for table generation. |
 
@@ -40,7 +40,7 @@ The benchmark runs **CPU-only, INT8, 4 threads, NNAPI off**, matching the paper'
 3. Open PowerShell in the repo root and verify the device is seen:
 
    ```powershell
-   cd d:\Research\uncertainty-gated-paper
+   cd e:\work\research-few-shot
    & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
    ```
 
@@ -152,7 +152,7 @@ $remote = "/sdcard/Android/data/$pkg/files"
 
 # Launch (100 latency iters, 600 s sustained loop)
 & $adb logcat -c
-& $adb shell am start -n "$pkg/.benchmark.BenchmarkActivity" --ei n_iters 100 --ei sustained_seconds 600
+& $adb shell am start -n "$pkg/.benchmark.BenchmarkActivity" --ei n_iters 100 --ei sustained_seconds 600 --ef tau 0.90 --ef beta_h 0.70 --ez nohf true
 
 # Watch progress (Ctrl+C to stop watching; the benchmark keeps running)
 & $adb logcat -s BioDinoBench:*
@@ -171,8 +171,10 @@ $remote = "/sdcard/Android/data/$pkg/files"
 |---|---|---|
 | `n_iters` | 100 | Latency samples (after 10 warm-up). |
 | `sustained_seconds` | 120 | Sustained-loop duration for energy/thermal. Use 600 for a stable energy estimate. |
-| `tau` | 0.35 | Gate threshold. |
-| `adaptation_views` | 440 | Support views for the adaptation breakdown. |
+| `tau` | 0.90 | Shannon gate threshold (`Mahal_cal` + `nohf` safety rule). |
+| `beta_h` | 0.70 | Bayesian prior weight on healthy classes. |
+| `nohf` | true | Escalate healthy Tier-1 predictions to Tier-2 (`nohf`). |
+| `adaptation_views` | 440 | Support views for Joint 896-D + Split-Fisher (512+384) breakdown. |
 | `adaptation_repeats` | 5 | Algebra repeat count for mean±std. |
 | `cooldown_seconds` | 60 | Idle cool-down before timing the adaptation algebra (keeps it out of thermal throttling). |
 | `run_adaptation` | 1 | Set 0 to skip the adaptation benchmark. |

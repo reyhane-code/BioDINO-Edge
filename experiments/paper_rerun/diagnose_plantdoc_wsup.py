@@ -36,7 +36,7 @@ DATE = "2026-11-18"
 
 def main():
     t0 = time.time()
-    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc", k_shot=5, seed=42)
+    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master", k_shot=5, seed=42)
     C = len(classes)
     dino_tf, bioclip_tf, dino_cfg = R.build_transforms()
     dino_aug = R.aug_pipeline(dino_cfg["mean"], dino_cfg["std"])

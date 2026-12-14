@@ -41,7 +41,7 @@ def healthy_idx(classes):
 
 if __name__ == "__main__":
     t0 = time.time()
-    sup, qry, classes, _ = load_plantdoc(ROOT / "plantdoc", k_shot=5, seed=42)
+    sup, qry, classes, _ = load_plantdoc(ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master", k_shot=5, seed=42)
     n_classes = len(classes)
     print(f"[PD] support={len(sup)} query={len(qry)} classes={n_classes}")
 

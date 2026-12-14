@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """Faithful LaplacianShot, per Ziko et al., ICML 2020 (arXiv:2006.15486).
 
-An earlier fair-baseline run used soft label propagation (F <- a*S@F + (1-a)*Y),
-which is Zhou-style label propagation, NOT LaplacianShot. The published method
-minimises a quadratic BINARY assignment with a pairwise Laplacian term, solved by
-majorize-minimise. That is what is implemented here.
+Why this file exists. The first fair-baseline run used soft label propagation
+(F <- a*S@F + (1-a)*Y), which is Zhou-style label propagation, NOT LaplacianShot.
+The published method minimises a quadratic BINARY assignment with a pairwise
+Laplacian term, solved by majorize-minimise. This script implements that, so the
+comparison in the paper is against the real algorithm.
 
 Objective (Eq. 3 of the paper):
     min_{Y in {0,1}^{n x C}, Y 1 = 1}  <Y, D>  -  (lambda/2) <Y, W Y>
@@ -14,8 +15,8 @@ pairwise affinity over QUERY samples only.
 Majorise-minimise update (Algorithm 1):
     y_i <- onehot( argmin_c [ D[i,c] - lambda * (W Y)[i,c] ] )
 iterated to convergence. The graph is over queries, so a single query has an
-empty graph and the method degenerates to nearest-prototype, which is the
-structural batch dependence measured here.
+empty graph and the method degenerates to nearest-prototype, which is exactly the
+structural batch dependence the paper needs to quantify.
 
 Output: experiments/paper_rerun/results/laplacianshot_faithful_2026-11-18.json
 """

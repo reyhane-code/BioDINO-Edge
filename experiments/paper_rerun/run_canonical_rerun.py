@@ -41,7 +41,7 @@ def main():
     runs = {}
     for name, loader, root in (
         ("plantvillage", load_plantvillage, ROOT / "plantvillage"),
-        ("plantdoc", load_plantdoc, ROOT / "plantdoc"),
+        ("plantdoc", load_plantdoc, ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"),
     ):
         support, query, classes, prompts = loader(root, cfg.k_shot, cfg.seed)
         print(f"[*] {name}: support={len(support)} query={len(query)} classes={len(classes)}")

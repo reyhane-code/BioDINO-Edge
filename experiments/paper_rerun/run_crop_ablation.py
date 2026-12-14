@@ -33,15 +33,21 @@ from data_engine import (  # noqa: E402
     build_augmentation_pipeline, extract_norm_stats, load_plantdoc,
 )
 from core_math import (  # noqa: E402
-    compute_class_prototypes, compute_fisher_ensemble_probs, fit_fisher_lda,
-    refine_transductive,
+    S_CAL_DEFAULT, S_SPLIT_DEFAULT, apply_healthy_cost, cascade_route,
+    fit_split_mahalanobis,
 )
 
-DATE = "2026-11-17"
+DATE = "2026-12-06"
 OUT = Path(__file__).resolve().parent / "results"
 OUT.mkdir(parents=True, exist_ok=True)
+PD_OFFICIAL_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
 N_VIEWS = 8
 CROP = 0.60
+PD_HEALTHY_NAMES = {
+    "Apple_leaf", "Bell_pepper_leaf", "Blueberry_leaf", "Cherry_leaf",
+    "Peach_leaf", "Raspberry_leaf", "Soyabean_leaf", "Strawberry_leaf",
+    "Tomato_leaf", "grape_leaf",
+}
 
 
 def center_crop(img, frac=CROP):
@@ -91,36 +97,38 @@ def extract(models, device, paths, crop=False):
     return torch.cat(bio_out).numpy(), torch.cat(dino_out).numpy()
 
 
-def evaluate(sb, sd, sy, qb, qd, qy, n_classes, text_protos):
-    sj = np.concatenate([sb, sd], axis=-1)
-    W, b, _ = fit_fisher_lda(sj, sy, device="cpu")
-    qb_t, qd_t = torch.tensor(qb), torch.tensor(qd)
-    joint = torch.cat([qb_t, qd_t], dim=-1)
-    ens, _, text_p = compute_fisher_ensemble_probs(
-        fisher_weights=W, fisher_biases=b, joint_features=joint,
-        bioclip_features=qb_t, text_prototypes=text_protos,
-        scale=20.0, w_lda=0.75, device="cpu")
-    ind = ens.argmax(-1).numpy()
-    tr, _, _ = refine_transductive(
-        support_features=sj, support_labels=sy, query_features=joint,
-        initial_preds=ind, confidences=ens.max(-1).values, text_prob=text_p,
-        n_classes=n_classes, support_weight=1, max_anchors=2, conf_threshold=None,
-        device="cpu", w_lda=0.75)
-    return {"inductive": {"acc": float(accuracy_score(qy, ind) * 100),
-                          "f1": float(f1_score(qy, ind, average="macro", zero_division=0) * 100)},
-            "transductive": {"acc": float(accuracy_score(qy, tr) * 100),
-                             "f1": float(f1_score(qy, tr, average="macro", zero_division=0) * 100)}}
+def evaluate(sb, sd, sy, qb, qd, qy, n_classes, text_protos, healthy_idx):
+    sp = fit_split_mahalanobis(
+        sb, sd, sy, qb, qd, text_protos, n_classes,
+        support_weight=1, max_anchors=2, conf_threshold=None,
+        s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT, scale=20.0, w_lda=0.75,
+    )
+    ind = apply_healthy_cost(sp["split_ind_prob"], healthy_idx, 0.70).argmax(-1)
+    tr = apply_healthy_cost(sp["split_tr_prob"], healthy_idx, 0.70).argmax(-1)
+    casc = cascade_route(sp["t1_prob_raw"], sp["split_tr_prob"], healthy_idx, n_classes,
+                         beta_h=0.70, tau_conf=0.90, nohf=True)["casc_prob"].argmax(-1)
+
+    def m(pred):
+        dis = ~np.isin(qy, healthy_idx)
+        fnr = float(100.0 * np.isin(pred, healthy_idx)[dis].sum() / dis.sum()) if dis.any() else 0.0
+        return {"acc": float(accuracy_score(qy, pred) * 100),
+                "f1": float(f1_score(qy, pred, average="macro", zero_division=0) * 100),
+                "fnr": fnr}
+
+    return {"split_ind_b070": m(ind), "split_tr_b070": m(tr), "casc_b070_t090_nohf": m(casc)}
 
 
 def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models = load_backbones(device)
-    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc", k_shot=5, seed=42)
+    sup, qry, classes, prompts = load_plantdoc(PD_OFFICIAL_ROOT, k_shot=5, seed=42)
     n = len(classes)
+    healthy_idx = [i for i, c in enumerate(classes) if c in PD_HEALTHY_NAMES]
     text_protos = build_text_prototypes(classes, prompts, models.bioclip_model,
                                         models.tokenizer, device)
     qy = np.array([y for _, y in qry])
-    out = {"date": DATE, "protocol": {"dataset": "PlantDoc 27-way 5-shot",
+    out = {"date": DATE, "protocol": {"dataset": "PlantDoc Official 27-way 5-shot",
+                                      "n_queries": int(len(qry)),
                                       "n_views": N_VIEWS, "crop_fraction": CROP},
            "conditions": {}}
     for name, crop in (("full_leaf", False), ("center_crop_60", True)):
@@ -129,10 +137,11 @@ def main():
         sb, sd = extract(models, device, [p for p, _ in sup], crop)
         qb, qd = extract_single(models, device, [p for p, _ in qry], crop)
         res = evaluate(sb, sd, np.repeat(np.array([y for _, y in sup]), N_VIEWS),
-                        qb, qd, qy, n, text_protos)
+                       qb, qd, qy, n, text_protos, healthy_idx)
         out["conditions"][name] = res
-        print(f"[*] {name}: ind={res['inductive']['acc']:.2f} "
-              f"trans={res['transductive']['acc']:.2f} ({time.time()-t0:.0f}s)", flush=True)
+        print(f"[*] {name}: ind={res['split_ind_b070']['acc']:.2f} "
+              f"trans={res['split_tr_b070']['acc']:.2f} "
+              f"casc={res['casc_b070_t090_nohf']['acc']:.2f} ({time.time()-t0:.0f}s)", flush=True)
 
     p = OUT / f"crop_ablation_{DATE}.json"
     p.write_text(json.dumps(out, indent=2), encoding="utf-8")

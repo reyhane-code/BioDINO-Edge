@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
 """Does the regularized Fisher projection help transductive label propagation?
 
-Context. LaplacianShot (label propagation on raw 896-D cosine kNN) scores 0.5 pp
-above BioDINO-Edge transductive. This tests whether the discriminative projection
-contributes in the transductive regime, or whether propagation alone does the work.
+Motivation. The fair-baseline run showed LaplacianShot (label propagation on raw
+896-D cosine kNN) is 0.5 pp ABOVE BioDINO-Edge transductive. That raises the
+question the paper actually needs to answer: is the discriminative projection
+useful at all in the transductive regime, or is propagation doing the work?
 
-Runs label propagation in the Fisher-projected subspace and compares it against
-propagation in raw 896-D space on the SAME episodes.
+This script runs label propagation in the Fisher-projected subspace and compares
+it against propagation in raw 896-D space on the SAME episodes. If projection
+helps propagation, the Fisher term has transductive value even though our
+particular anchor-recalibration rule is not the strongest propagator.
 
 Variants
   aa      raw 896-D cosine affinity (LaplacianShot as reported)

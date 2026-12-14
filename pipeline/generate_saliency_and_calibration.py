@@ -54,25 +54,32 @@ def generate_saliency_figures():
     if str(PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJECT_ROOT))
     from pipeline.core_math import (
-        fit_fisher_lda, compute_class_prototypes,
-        compute_fisher_ensemble_probs, calculate_shannon_confidence,
+        S_CAL_DEFAULT, S_SPLIT_DEFAULT, apply_healthy_cost, cascade_route,
+        fit_split_mahalanobis,
     )
     from pipeline.data_engine import load_plantvillage
     from pipeline.biodino_edge_pipeline import load_backbones, extract_support_features
 
-    print("\n[*] Loading canonical support split and deployed Fisher-LDA...")
+    print("\n[*] Loading canonical support split and deployed Split-Fisher...")
     cdata = torch.load(CACHE_DIR / "pv_novel_embeddings.pt", map_location="cpu", weights_only=True)
     class_names = cdata["novel_classes"]
     text_protos = cdata["bio_text_protos"]
     n_classes = len(class_names)
+    healthy_idx = [i for i, name in enumerate(class_names) if "healthy" in name.lower()]
 
     models = load_backbones(DEVICE)
-    support_samples, _, _, _ = load_plantvillage(PROJECT_ROOT / "plantvillage", k_shot=5, seed=42)
+    support_samples, query_samples, _, _ = load_plantvillage(PROJECT_ROOT / "plantvillage", k_shot=5, seed=42)
     s_bio, s_dino, s_y_t = extract_support_features(support_samples, models, device=DEVICE)
     s_bio, s_dino, s_y_t = s_bio.cpu(), s_dino.cpu(), s_y_t.cpu()
-    s_x = torch.cat([s_bio, s_dino], dim=-1).numpy()
-    W, b, clf = fit_fisher_lda(s_x, s_y_t.numpy(), device="cpu")
-    dino_protos = compute_class_prototypes(s_dino, s_y_t, n_classes)
+    # Fit Split-Fisher transductively on canonical PV query split first so attribution reflects deployed Tier-2
+    path_to_idx = {os.path.basename(p): i for i, p in enumerate(cdata["paths"])}
+    qi = [path_to_idx[os.path.basename(p)] for p, _ in query_samples]
+    sp0 = fit_split_mahalanobis(
+        s_bio, s_dino, s_y_t, cdata["bio_feats"][qi], cdata["dino_feats"][qi],
+        text_protos, n_classes, support_weight=3, max_anchors=20, conf_threshold=0.70,
+        s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT,
+    )
+    md_tr, mb_tr = sp0["md_tr"], sp0["mb_tr"]
 
     # DINOv2 last-block attention capture (frozen encoder; LDA never touches it)
     last_block = models.dino_model.blocks[-1]
@@ -135,18 +142,26 @@ def generate_saliency_figures():
             f_dino = F.normalize(models.dino_model.forward_head(feats), dim=-1).cpu()
             f_bio = F.normalize(models.bioclip_model.encode_image(bio_x), dim=-1).cpu()
 
-        # Tier-1 gate exactly as deployed: gamma=20 cosine prototypes + Shannon margin-entropy
-        prob1 = F.softmax(20.0 * (f_dino @ dino_protos.t()), dim=-1)
-        conf = float(calculate_shannon_confidence(prob1, n_classes).item())
-        tier = 1 if conf >= 0.35 else 2
-
-        # Deployed Tier-2 ensemble decision (0.75 LDA + 0.25 text, scale=20)
-        joint_q = torch.cat([f_bio, f_dino], dim=-1)
-        prob_ens, _, _ = compute_fisher_ensemble_probs(
-            fisher_weights=W, fisher_biases=b, joint_features=joint_q,
-            bioclip_features=f_bio, text_prototypes=text_protos,
-            scale=20.0, w_lda=0.75, device="cpu")
-        pred = int(prob_ens.argmax(dim=-1).item())
+        # Tier-1 Mahal_cal + beta_h=0.70 + nohf gate (tau=0.90) and Tier-2 Split-Fisher
+        with torch.no_grad():
+            pass
+        sp_q = fit_split_mahalanobis(
+            s_bio, s_dino, s_y_t, f_bio, f_dino, text_protos, n_classes,
+            support_weight=3, max_anchors=20, conf_threshold=None,
+            s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT,
+        )
+        # Re-score using transductive canonical weights md_tr/mb_tr:
+        from pipeline.core_math import score_mahalanobis
+        ld1 = score_mahalanobis(sp0["md_ind"], f_dino.numpy(), S_CAL_DEFAULT)
+        t1_raw = F.softmax(torch.from_numpy(ld1).float(), dim=-1).numpy()
+        pd2 = F.softmax(torch.from_numpy(score_mahalanobis(md_tr, f_dino.numpy(), S_SPLIT_DEFAULT)).float(), dim=-1).numpy()
+        pb2 = F.softmax(torch.from_numpy(score_mahalanobis(mb_tr, f_bio.numpy(), S_SPLIT_DEFAULT)).float(), dim=-1).numpy()
+        txt2 = F.softmax(20.0 * (f_bio @ text_protos.t()), dim=-1).numpy()
+        split_raw = 0.75 * (0.65 * pb2 + 0.35 * pd2) + 0.25 * txt2
+        rt = cascade_route(t1_raw, split_raw, healthy_idx, n_classes, beta_h=0.70, tau_conf=0.90, nohf=True)
+        conf = float(rt["conf1"][0])
+        tier = 1 if bool(rt["fast_mask"][0]) else 2
+        pred = int(rt["casc_prob"][0].argmax())
 
         # (b) Frozen DINOv2 CLS attention (head-averaged, last block)
         attn = captured_attn[0]
@@ -156,10 +171,10 @@ def generate_saliency_figures():
                                 mode="bicubic", align_corners=False)[0, 0].numpy()
         attn_up = np.clip(attn_up, 0.0, 1.0)
 
-        # (c) Post-hoc Fisher decision attribution: contrast direction of the
-        # joint LDA split per encoder, projected onto L2-normalized patch tokens.
-        w_contrast = clf.coef_[pred] - clf.coef_[c["healthy"]]
-        w_bio, w_dino = w_contrast[:512], w_contrast[512:]
+        # (c) Post-hoc Split-Fisher decision attribution: contrast direction of
+        # 512-D BioCLIP (0.65) and 384-D DINOv2 (0.35) transductive Mahalanobis heads.
+        w_bio = mb_tr.A[:, pred] - mb_tr.A[:, c["healthy"]]
+        w_dino = md_tr.A[:, pred] - md_tr.A[:, c["healthy"]]
         pd_tok = F.normalize(feats[0, 1:, :], dim=-1).cpu().numpy()
         m_dino = (pd_tok @ w_dino).reshape(16, 16)
         bt = captured_bio[0]
@@ -167,18 +182,18 @@ def generate_saliency_figures():
             bt = bt[0]
         elif bt.dim() == 3 and bt.shape[1] == 1:
             bt = bt[:, 0]
-        pb_tok = bt[1:, :]
+        pb_tok = bt[1:, :].to(models.bioclip_model.visual.ln_post.weight.device)
         with torch.no_grad():
             pb_tok = models.bioclip_model.visual.ln_post(pb_tok)
             if models.bioclip_model.visual.proj is not None:
                 pb_tok = pb_tok @ models.bioclip_model.visual.proj
-        pb_tok = F.normalize(pb_tok, dim=-1).numpy()
+        pb_tok = F.normalize(pb_tok, dim=-1).cpu().numpy()
         m_bio = (pb_tok @ w_bio).reshape(14, 14)
         m_dino_up = F.interpolate(torch.tensor(m_dino)[None, None].float(), size=(224, 224),
                                   mode="bicubic", align_corners=False)[0, 0].numpy()
         m_bio_up = F.interpolate(torch.tensor(m_bio)[None, None].float(), size=(224, 224),
                                  mode="bicubic", align_corners=False)[0, 0].numpy()
-        fisher = np.maximum(0.5 * (m_dino_up + m_bio_up), 0.0)
+        fisher = np.maximum(0.35 * m_dino_up + 0.65 * m_bio_up, 0.0)
         fisher = (fisher - fisher.min()) / (fisher.max() - fisher.min() + 1e-8)
 
         maps.append({"rgb": rgb_np, "attn": attn_up, "fisher": fisher,
@@ -186,11 +201,11 @@ def generate_saliency_figures():
         diagnostics.append({
             "image": str(c["img"]), "title": c["title"],
             "gate_confidence": round(conf, 4), "routed_tier": tier,
-            "lda_predicted_class": short_names[pred],
+            "split_fisher_predicted_class": short_names[pred],
             "intended_class": short_names[c["intended"]],
             "contrast": f"{short_names[pred]} vs {short_names[c['healthy']]}",
         })
-        print(f"  [{c['title']}] C(x)={conf:.3f} -> Tier-{tier} | LDA: {short_names[pred]}")
+        print(f"  [{c['title']}] C(x)={conf:.3f} -> Tier-{tier} | Pred: {short_names[pred]}")
 
     plt.rcParams["font.family"] = "sans-serif"
     plt.rcParams["font.sans-serif"] = ["DejaVu Sans", "Arial", "Helvetica"]
@@ -275,7 +290,8 @@ def generate_saliency_figures():
     diag_path = PAPER_DIR / "fig_saliency_diagnostics.json"
     with open(diag_path, "w", encoding="utf-8") as f:
         json.dump({"protocol": "canonical seed-42 5-shot split, 8-view augmented support (N=440), "
-                               "joint 896-D Fisher-LDA (lsqr, auto shrinkage), gamma=20, w_lda=0.75",
+                               "Split-Backbone Mahalanobis (512-D BioCLIP + 384-D DINOv2, s_split=0.02, 0.65/0.35), "
+                               "Tier-1 Mahal_cal (s_cal=0.0438), beta_h=0.70, tau=0.90, nohf",
                    "cases": diagnostics}, f, indent=2, ensure_ascii=False)
 
     print(f"  [+] Attribution figures saved:")
@@ -335,156 +351,54 @@ def compute_ece(probs, targets, n_bins=10):
     return ece * 100.0, mce * 100.0, bin_data
 
 def generate_calibration_figures():
-    print("\n[*] Loading Embedding Cache to compute exact ECE on 9,330 Test Queries...")
-    cache_path = PROJECT_ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
-    cdata = torch.load(cache_path, map_location="cpu", weights_only=False)
+    import json
+    routing_json = PROJECT_ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results_2026-12-06.json"
+    print(f"\n[*] Loading 8-view Calibration Audit from {routing_json.name}...")
+    rdata = json.loads(routing_json.read_text(encoding="utf-8"))
+    cal_data = rdata["calibration"]
+    uncal_stats = cal_data["tier1_raw_unscaled"]["full_equal_width"]
+    t1cal_stats = cal_data["tier1_mahal_cal"]["full_equal_width"]
+    casc_stats = cal_data["cascaded_b070_t090_nohf"]["full_equal_width"]
 
-    c_bio = cdata["bio_feats"]
-    c_dino = cdata["dino_feats"]
-    c_labels = cdata["labels"].numpy()
-    c_concat = torch.cat([c_bio, c_dino], dim=-1).numpy()
-    c_text = cdata["bio_text_protos"]
-    class_names = cdata["novel_classes"]
-    n_classes = len(class_names)
-
-    # Replicate standard 5-shot seed=42 split
-    rng = random.Random(42)
-    c_indices = [np.where(c_labels == c)[0].tolist() for c in range(n_classes)]
-    s_idx, q_idx = [], []
-    for c in range(n_classes):
-        shuf = c_indices[c].copy()
-        rng.shuffle(shuf)
-        s_idx.extend(shuf[:5])
-        q_idx.extend(shuf[5:])
-
-    q_labels = c_labels[q_idx]
-
-    # 1. Baseline: Uncalibrated Tip-Adapter / Cosine Protos
-    proto_dino = np.stack([c_dino[s_idx][c_labels[s_idx] == c].mean(dim=0).numpy() for c in range(n_classes)])
-    proto_dino = proto_dino / np.linalg.norm(proto_dino, axis=-1, keepdims=True)
-    sims = np.dot(c_dino[q_idx].numpy(), proto_dino.T) * 15.0
-    exp_sims = np.exp(sims - np.max(sims, axis=1, keepdims=True))
-    probs_uncalibrated = exp_sims / np.sum(exp_sims, axis=1, keepdims=True)
-
-    # 2. BioDINO-Edge Initial Consensus
-    from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
-    clf_init = LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto')
-    clf_init.fit(c_concat[s_idx], c_labels[s_idx])
-
-    W_init = torch.tensor(clf_init.coef_, dtype=torch.float32)
-    b_init = torch.tensor(clf_init.intercept_, dtype=torch.float32)
-    q_concat_t = torch.tensor(c_concat[q_idx], dtype=torch.float32)
-    lgt_lda = q_concat_t @ W_init.t() + b_init
-    p_lda = F.softmax(lgt_lda, dim=-1)
-    p_txt = F.softmax(20.0 * (c_bio[q_idx] @ c_text.t()), dim=-1)
-    p_ens = 0.75 * p_lda + 0.25 * p_txt
-
-    preds_ep = p_ens.argmax(dim=-1).numpy()
-    top_confs, _ = p_ens.max(dim=-1)
-
-    # 3. Soft-Anchored Transductive Refinement (3x support anchor weighting & 0.70 confidence threshold)
-    ref_x = [c_concat[s_idx]] * 3
-    ref_y = [c_labels[s_idx]] * 3
-    for c in range(n_classes):
-        c_cand = (preds_ep == c)
-        if c_cand.sum() > 0:
-            c_cand_idx = np.where(c_cand)[0]
-            c_conf_vals = top_confs[c_cand_idx]
-            high_conf = c_conf_vals > 0.70
-            if high_conf.sum() > 0:
-                c_cand_idx = c_cand_idx[high_conf.numpy()]
-                c_conf_vals = c_conf_vals[high_conf]
-            top_k = min(20, len(c_cand_idx))
-            if top_k > 0:
-                best_local_idx = c_cand_idx[torch.topk(c_conf_vals, top_k).indices.numpy()]
-                best_q_idx = [q_idx[i] for i in best_local_idx]
-                ref_x.append(c_concat[best_q_idx])
-                ref_y.append(np.full(top_k, c))
-
-    ref_x = np.concatenate(ref_x, axis=0)
-    ref_y = np.concatenate(ref_y, axis=0)
-
-    clf_trans = LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto')
-    clf_trans.fit(ref_x, ref_y)
-
-    W_trans = torch.tensor(clf_trans.coef_, dtype=torch.float32)
-    b_trans = torch.tensor(clf_trans.intercept_, dtype=torch.float32)
-    lgt_trans = q_concat_t @ W_trans.t() + b_trans
-    p_trans = 0.75 * F.softmax(lgt_trans, dim=-1) + 0.25 * p_txt
-    # Apply post-hoc temperature scaling (Guo et al., 2017) with T = 0.50
-    log_p = torch.log(p_trans + 1e-12)
-    p_cal = F.softmax(log_p / 0.50, dim=-1)
-    probs_calibrated = p_cal.numpy()
-
-    # Compute ECE
-    ece_uncal, mce_uncal, bins_uncal = compute_ece(probs_uncalibrated, q_labels, n_bins=10)
-    ece_cal, mce_cal, bins_cal = compute_ece(probs_calibrated, q_labels, n_bins=10)
-
-    print(f"  • Uncalibrated Baseline ECE : {ece_uncal:.2f}% | MCE: {mce_uncal:.2f}%")
-    print(f"  • BioDINO-Edge Calibrated ECE: {ece_cal:.2f}% | MCE: {mce_cal:.2f}%")
-
-    # Plot Reliability Diagram (2 panels: Uncalibrated vs Calibrated)
     fig, axes = plt.subplots(1, 2, figsize=(11, 5))
-    
-    # Left: Baseline
-    accs_uncal = [b["accuracy"] for b in bins_uncal]
-    confs_uncal = [b["confidence"] for b in bins_uncal]
-    bin_centers = np.linspace(0.05, 0.95, 10)
 
-    axes[0].plot([0, 1], [0, 1], "k--", label="Perfect Calibration", linewidth=1.5)
-    axes[0].bar(bin_centers, accs_uncal, width=0.08, color="#e74c3c", alpha=0.65, edgecolor="#c0392b", label="Outputs (Acc)")
-    axes[0].bar(bin_centers, [abs(a - c) for a, c in zip(accs_uncal, confs_uncal)], bottom=np.minimum(accs_uncal, confs_uncal),
-                width=0.08, color="#95a5a6", alpha=0.45, hatch="//", edgecolor="#7f8c8d", label="Calibration Gap")
-    axes[0].set_title(f"(a) Uncalibrated Generic Baseline\nECE = {ece_uncal:.2f}% | MCE = {mce_uncal:.2f}%", fontsize=11, fontweight="bold")
-    axes[0].set_xlabel("Confidence", fontsize=10, fontweight="bold")
-    axes[0].set_ylabel("Empirical Accuracy", fontsize=10, fontweight="bold")
-    axes[0].set_xlim(0, 1)
-    axes[0].set_ylim(0, 1)
-    axes[0].grid(True, linestyle=":", alpha=0.6)
-    axes[0].legend(loc="upper left", fontsize=9)
+    def draw_panel(ax, stats, title, bar_col, edge_col, lbl):
+        bins = stats["bins"]
+        centers = np.array([(b["lower"] + b["upper"]) / 2.0 for b in bins])
+        accs = np.array([b["accuracy"] if b["accuracy"] is not None else 0.0 for b in bins])
+        confs = np.array([b["confidence"] if b["confidence"] is not None else c for b, c in zip(bins, centers)])
+        ax.plot([0, 1], [0, 1], "k--", label="Perfect Calibration", linewidth=1.5)
+        ax.bar(centers, accs, width=0.08, color=bar_col, alpha=0.68, edgecolor=edge_col, label=lbl)
+        ax.bar(centers, np.abs(accs - confs), bottom=np.minimum(accs, confs),
+               width=0.08, color="#95a5a6", alpha=0.45, hatch="//", edgecolor="#7f8c8d", label="Calibration Gap")
+        ax.set_title(f"{title}\nECE = {stats['ece_pct']:.2f}% | MCE = {stats['mce_pct']:.2f}%", fontsize=10.5, fontweight="bold")
+        ax.set_xlabel("Confidence", fontsize=10, fontweight="bold")
+        ax.set_ylabel("Empirical Accuracy", fontsize=10, fontweight="bold")
+        ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+        ax.grid(True, linestyle=":", alpha=0.6)
+        ax.legend(loc="upper left", fontsize=8.5)
 
-    # Right: BioDINO-Edge Calibrated
-    accs_cal = [b["accuracy"] for b in bins_cal]
-    confs_cal = [b["confidence"] for b in bins_cal]
-
-    axes[1].plot([0, 1], [0, 1], "k--", label="Perfect Calibration", linewidth=1.5)
-    axes[1].bar(bin_centers, accs_cal, width=0.08, color="#2ecc71", alpha=0.70, edgecolor="#27ae60", label="BioDINO-Edge (Acc)")
-    axes[1].bar(bin_centers, [abs(a - c) for a, c in zip(accs_cal, confs_cal)], bottom=np.minimum(accs_cal, confs_cal),
-                width=0.08, color="#95a5a6", alpha=0.45, hatch="//", edgecolor="#7f8c8d", label="Calibration Gap")
-    axes[1].set_title(f"(b) BioDINO-Edge (Calibrated & Gated)\nECE = {ece_cal:.2f}% | MCE = {mce_cal:.2f}%", fontsize=11, fontweight="bold")
-    axes[1].set_xlabel("Confidence", fontsize=10, fontweight="bold")
-    axes[1].set_ylabel("Empirical Accuracy", fontsize=10, fontweight="bold")
-    axes[1].set_xlim(0, 1)
-    axes[1].set_ylim(0, 1)
-    axes[1].grid(True, linestyle=":", alpha=0.6)
-    axes[1].legend(loc="upper left", fontsize=9)
+    draw_panel(axes[0], uncal_stats, "(a) Uncalibrated Tier-1 Mahalanobis (s=1.0)", "#e74c3c", "#c0392b", "Outputs (Acc)")
+    draw_panel(axes[1], t1cal_stats, "(b) Calibrated Tier-1 Mahal_cal (s_cal=0.0438)", "#2ecc71", "#27ae60", "BioDINO-Edge (Acc)")
 
     plt.tight_layout()
     pdf_path = PAPER_DIR / "fig_calibration.pdf"
     png_path = PAPER_DIR / "fig_calibration.png"
     docs_png = DOCS_ASSETS / "fig_calibration.png"
+    sections_pdf = PAPER_DIR / "sections" / "fig_calibration.pdf"
 
     plt.savefig(pdf_path, bbox_inches="tight", dpi=300)
     plt.savefig(png_path, bbox_inches="tight", dpi=300)
     plt.savefig(docs_png, bbox_inches="tight", dpi=300)
+    if sections_pdf.parent.exists():
+        plt.savefig(sections_pdf, bbox_inches="tight", dpi=300)
     plt.close()
 
-    print(f"  [+] Calibration figures saved successfully:")
-    print(f"      - {pdf_path}")
-    print(f"      - {png_path}")
-    print(f"      - {docs_png}")
-
-    # Return numbers to update JSON
+    print(f"  [+] Calibration figures saved: {pdf_path}, {sections_pdf}")
     return {
-        "uncalibrated_baseline": {
-            "ece_pct": float(round(ece_uncal, 2)),
-            "mce_pct": float(round(mce_uncal, 2))
-        },
-        "biodino_edge_calibrated": {
-            "ece_pct": float(round(ece_cal, 2)),
-            "mce_pct": float(round(mce_cal, 2)),
-            "bin_data": bins_cal
-        }
+        "uncalibrated_tier1_mahal": {"ece_pct": round(uncal_stats["ece_pct"], 2), "mce_pct": round(uncal_stats["mce_pct"], 2)},
+        "calibrated_tier1_mahal": {"ece_pct": round(t1cal_stats["ece_pct"], 2), "mce_pct": round(t1cal_stats["mce_pct"], 2)},
+        "cascaded_b070_t090_nohf": {"ece_pct": round(casc_stats["ece_pct"], 2), "mce_pct": round(casc_stats["mce_pct"], 2)},
     }
 
 if __name__ == "__main__":

@@ -47,22 +47,25 @@ for _p in [str(_PROJECT_ROOT), str(_PROJECT_ROOT / "pipeline")]:
         sys.path.insert(0, _p)
 
 from pipeline.core_math import (  # noqa: E402
-    fit_fisher_lda, compute_fisher_ensemble_probs, refine_transductive,
-    compute_class_prototypes, calculate_shannon_confidence,
+    S_CAL_DEFAULT, S_SPLIT_DEFAULT, apply_healthy_cost, calculate_shannon_confidence,
+    cascade_route, fit_split_mahalanobis,
 )
-from pipeline.data_engine import find_healthy_indices, load_plantvillage  # noqa: E402
-from pipeline.biodino_edge_pipeline import load_backbones, extract_support_features  # noqa: E402
+from pipeline.data_engine import build_augmentation_pipeline, extract_norm_stats, find_healthy_indices  # noqa: E402
+from pipeline.biodino_edge_pipeline import load_backbones  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 CACHE = _PROJECT_ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
-N_EPISODES, SEED, K_SHOT = 30, 42, 5
-SCALE, W_LDA, TAU = 20.0, 0.75, 0.35
-# Per-path edge costs measured on the physical Android testbed (Samsung SM-S721B,
-# Exynos 2400e, ONNX Runtime 1.18.0 INT8, 4-thread CPU, NNAPI off); see
-# experiments/edge_device_benchmark/results/benchmark_report.json (mean over 100 iters).
-# T1 = Tier-1 fast-exit end-to-end; T2 = escalated Tier-2 end-to-end (T1 + incremental BioCLIP).
+PV_8V_CACHE = _PROJECT_ROOT / "cache_artifacts" / "pv_30ep_8view_support.pt"
+PD_OFF_CACHE = _PROJECT_ROOT / "cache_artifacts" / "pd_official_8view_embeddings.pt"
+N_EPISODES, SEED, K_SHOT, N_VIEWS = 30, 42, 5, 8
+SCALE, W_LDA, BETA_H, TAU = 20.0, 0.75, 0.70, 0.90
 T1_MS, T2_MS = 59.78, 164.52
-TAU_GRID = [round(0.05 * i, 2) for i in range(1, 15)]  # 0.05 .. 0.70
+TAU_GRID = [0.50, 0.60, 0.70, 0.80, 0.85, 0.90, 0.92, 0.95, 0.98]
+PD_HEALTHY_NAMES = {
+    "Apple_leaf", "Bell_pepper_leaf", "Blueberry_leaf", "Cherry_leaf",
+    "Peach_leaf", "Raspberry_leaf", "Soyabean_leaf", "Strawberry_leaf",
+    "Tomato_leaf", "grape_leaf",
+}
 
 
 # ---------------------------------------------------------------- helpers
@@ -133,27 +136,47 @@ def risk_coverage(scores, correct):
                 final_acc_pct=float(100 * cs.mean()))
 
 
-def tier_report(c_score, t1_pred, t2_pred, y, healthy, tau):
-    """Tier-separated metrics at routing threshold tau."""
-    acc_mask = c_score >= tau
-    esc_mask = ~acc_mask
-    n = len(y)
+def multiclass_brier(probs, y, n_classes):
+    p = np.asarray(probs, dtype=np.float64)
+    onehot = np.eye(n_classes, dtype=np.float64)[y]
+    return float(np.mean(np.sum((p - onehot) ** 2, axis=-1)))
+
+
+def calc_fnr(pred, y, healthy):
     diseased = ~np.isin(y, healthy)
-    out = dict(tau=float(tau), fast_exit_pct=float(100 * acc_mask.mean()),
-               n_accepted=int(acc_mask.sum()), n_escalated=int(esc_mask.sum()))
-    out["tier1_acc_pct"] = float(100 * (t1_pred[acc_mask] == y[acc_mask]).mean()) if acc_mask.any() else None
-    out["tier2_acc_pct"] = float(100 * (t2_pred[esc_mask] == y[esc_mask]).mean()) if esc_mask.any() else None
-    casc = t1_pred.copy()
-    casc[esc_mask] = t2_pred[esc_mask]
-    out["cascaded_acc_pct"] = float(100 * (casc == y).mean())
-    out["cascaded_f1_pct"] = float(100 * f1_score(y, casc, average="macro", zero_division=0))
+    return float(100.0 * np.isin(pred, healthy)[diseased].sum() / diseased.sum()) if diseased.any() else 0.0
+
+
+def tier_report(t1_prob_raw, t2_prob_raw, y, healthy, n_classes, tau, beta_h=BETA_H, nohf=True):
+    """Tier-separated metrics at routing threshold tau under Mahal_cal + beta_h + nohf."""
+    rt = cascade_route(t1_prob_raw, t2_prob_raw, healthy, n_classes,
+                       beta_h=beta_h, tau_conf=tau, nohf=nohf)
+    acc_mask = rt["fast_mask"]
+    esc_mask = ~acc_mask
+    t1_pred = rt["t1_adj"].argmax(axis=-1)
+    t2_pred = rt["t2_adj"].argmax(axis=-1)
+    casc_pred = rt["casc_prob"].argmax(axis=-1)
+    diseased = ~np.isin(y, healthy)
+    out = dict(
+        tau=float(tau),
+        fast_exit_pct=float(100 * acc_mask.mean()),
+        conf_pass_pct=float(100 * rt["conf_pass_mask"].mean()),
+        nohf_blocked_pct=float(100 * rt["nohf_blocked_mask"].mean()),
+        n_accepted=int(acc_mask.sum()),
+        n_escalated=int(esc_mask.sum()),
+        tier1_acc_pct=float(100 * (t1_pred[acc_mask] == y[acc_mask]).mean()) if acc_mask.any() else None,
+        tier2_acc_pct=float(100 * (t2_pred[esc_mask] == y[esc_mask]).mean()) if esc_mask.any() else None,
+        cascaded_acc_pct=float(100 * (casc_pred == y).mean()),
+        cascaded_f1_pct=float(100 * f1_score(y, casc_pred, average="macro", zero_division=0)),
+        cascaded_fnr_pct=calc_fnr(casc_pred, y, healthy),
+    )
     dm = acc_mask & diseased
     out["tier1_fnr_pct"] = float(100 * np.isin(t1_pred[dm], healthy).mean()) if dm.any() else 0.0
     em = esc_mask & diseased
     out["tier2_fnr_pct"] = float(100 * np.isin(t2_pred[em], healthy).mean()) if em.any() else 0.0
     f = acc_mask.mean()
     out["blended_latency_ms"] = float(f * T1_MS + (1 - f) * T2_MS)
-    return out
+    return out, rt
 
 
 def summarize(reps, keys):
@@ -164,158 +187,211 @@ def summarize(reps, keys):
     return out
 
 
-# ---------------------------------------------------------------- main
-def main():
-    t0 = time.time()
-    data = torch.load(CACHE, map_location="cpu")
+def eval_pd_official_calibration():
+    if not PD_OFF_CACHE.exists():
+        return None
+    from sklearn.metrics import accuracy_score
+    pd_cache = torch.load(PD_OFF_CACHE, map_location="cpu", weights_only=False)
+    classes = pd_cache["classes"]; C = len(classes)
+    tr_y, tr_b8, tr_d8 = pd_cache["train_labels"].numpy(), pd_cache["train_bio_8view"], pd_cache["train_dino_8view"]
+    te_y, te_b, te_d, tp = pd_cache["test_labels"].numpy(), pd_cache["test_bio"], pd_cache["test_dino"], pd_cache["text_protos"]
+    tr_idx_c = [np.where(tr_y == c)[0].tolist() for c in range(C)]
+    te_idx_c = [np.where(te_y == c)[0].tolist() for c in range(C)]
+
+    rng = random.Random(SEED)
+    probs_ind, probs_tr, probs_casc, ys_all = [], [], [], []
+    eces = {k: [] for k in ("t1_cal", "split_ind_b070", "split_tr_b070", "casc_b070_t090_nohf")}
+    briers = {k: [] for k in eces}
+    for _ in range(50):
+        samp = rng.sample(range(C), 5); cmap = {o: l for l, o in enumerate(samp)}
+        sub_c = [classes[o] for o in samp]
+        sub_h = [i for i, c in enumerate(sub_c) if c in PD_HEALTHY_NAMES]
+        qi = np.concatenate([te_idx_c[o] for o in samp])
+        qy = np.array([cmap[v] for v in te_y[qi]], dtype=np.int64)
+        si_e, sy_e = [], []
+        for o in samp:
+            sh = tr_idx_c[o].copy(); rng.shuffle(sh)
+            si_e.extend(sh[:K_SHOT]); sy_e.extend([cmap[o]] * K_SHOT)
+        si_np = np.array(si_e)
+        sb = tr_b8[si_np].reshape(-1, 512); sd = tr_d8[si_np].reshape(-1, 384)
+        sy = np.repeat(np.array(sy_e, dtype=np.int64), N_VIEWS)
+        sp = fit_split_mahalanobis(sb, sd, sy, te_b[qi], te_d[qi], tp[samp], 5,
+                                   support_weight=1, max_anchors=2, conf_threshold=None)
+        p_t1 = apply_healthy_cost(sp["t1_prob_raw"], sub_h, BETA_H)
+        p_ind = apply_healthy_cost(sp["split_ind_prob"], sub_h, BETA_H)
+        p_tr = apply_healthy_cost(sp["split_tr_prob"], sub_h, BETA_H)
+        p_ca = cascade_route(sp["t1_prob_raw"], sp["split_tr_prob"], sub_h, 5, BETA_H, TAU, True)["casc_prob"]
+        for key, pb in (("t1_cal", p_t1), ("split_ind_b070", p_ind), ("split_tr_b070", p_tr), ("casc_b070_t090_nohf", p_ca)):
+            corr = (pb.argmax(-1) == qy).astype(float)
+            eces[key].append(bin_stats(pb.max(-1), corr)["ece_pct"])
+            briers[key].append(multiclass_brier(pb, qy, 5))
+    return {
+        k: dict(ece_mean=float(np.mean(eces[k])), ece_std=float(np.std(eces[k])),
+                brier_mean=float(np.mean(briers[k])), brier_std=float(np.std(briers[k])))
+        for k in eces
+    }
+
+
+def load_8view_episodes():
+    """Load 30 PlantVillage 8-view episodes from pv_30ep_8view_support.pt (or build if missing)."""
+    data = torch.load(CACHE, map_location="cpu", weights_only=False)
     bio, dino = data["bio_feats"], data["dino_feats"]
     labels = data["labels"].numpy()
     paths = data["paths"]
     class_names = data["novel_classes"]
-    joint = torch.cat([bio, dino], dim=-1).numpy()
     text_protos = data["bio_text_protos"]
     n_classes = len(class_names)
     healthy = find_healthy_indices(class_names)
-    path_to_idx = {os.path.basename(p): i for i, p in enumerate(paths)}
-    assert len(path_to_idx) == len(paths)
 
-    # ================= Part A: canonical single run (augmented support) =====
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    models = load_backbones(device)
-    support_samples, query_samples, _, _ = load_plantvillage(
-        _PROJECT_ROOT / "plantvillage", k_shot=K_SHOT, seed=SEED)
-    qi = [path_to_idx[os.path.basename(p)] for p, _ in query_samples]
-    s_bio, s_dino, s_y_t = extract_support_features(support_samples, models, device=device)
-    s_bio, s_dino, s_y_t = s_bio.cpu(), s_dino.cpu(), s_y_t.cpu()
-    s_x = torch.cat([s_bio, s_dino], dim=-1).numpy()
-    s_y = s_y_t.numpy()
-    q_x, q_y = joint[qi], labels[qi]
-    q_t = torch.tensor(q_x, dtype=torch.float32)
-    q_bio, q_dino = bio[qi], dino[qi]
+    if PV_8V_CACHE.exists():
+        ep_cache = torch.load(PV_8V_CACHE, map_location="cpu", weights_only=False)["episodes"]
+        print(f"  [cache] loaded {PV_8V_CACHE.name} ({len(ep_cache)} episodes)", flush=True)
+    else:
+        class_indices = [np.where(labels == c)[0].tolist() for c in range(n_classes)]
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        models = load_backbones(device)
+        aug_bio = build_augmentation_pipeline(*extract_norm_stats(models.bioclip_transforms))
+        aug_dino = build_augmentation_pipeline(models.dino_config["mean"], models.dino_config["std"])
+        ep_cache = []
+        for ep in range(N_EPISODES):
+            rng = random.Random(SEED + ep * 17)
+            sup_idx, qry_idx = [], []
+            for c in range(n_classes):
+                sh = class_indices[c].copy(); rng.shuffle(sh)
+                sup_idx.extend(sh[:K_SHOT]); qry_idx.extend(sh[K_SHOT:])
+            b_all, d_all = [], []
+            for i, p in enumerate([paths[k] for k in sup_idx]):
+                torch.manual_seed(SEED + 10_000 + i)
+                img = Image.open(p).convert("RGB")
+                b_all.extend([models.bioclip_transforms(img)] + [aug_bio(img) for _ in range(N_VIEWS - 1)])
+                d_all.extend([models.dino_transforms(img)] + [aug_dino(img) for _ in range(N_VIEWS - 1)])
+            bo, do = [], []
+            with torch.no_grad():
+                for i in range(0, len(b_all), 64):
+                    bo.append(F.normalize(models.bioclip_model.encode_image(torch.stack(b_all[i:i + 64]).to(device)), dim=-1).cpu())
+                    do.append(F.normalize(models.dino_model(torch.stack(d_all[i:i + 64]).to(device)), dim=-1).cpu())
+            ep_cache.append(dict(
+                sup_idx=np.array(sup_idx, dtype=np.int64),
+                qry_idx=np.array(qry_idx, dtype=np.int64),
+                s_bio=torch.cat(bo), s_dino=torch.cat(do),
+                s_y=np.repeat(labels[sup_idx], N_VIEWS),
+            ))
+        PV_8V_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"episodes": ep_cache}, PV_8V_CACHE)
+    return data, ep_cache, class_names, healthy
 
-    dino_proto = compute_class_prototypes(s_dino, s_y_t, n_classes)
-    t1_logits = SCALE * (q_dino @ dino_proto.t())
-    t1_prob = F.softmax(t1_logits, dim=-1)
-    c_score = calculate_shannon_confidence(t1_prob, n_classes).numpy()
-    t1_pred = t1_logits.argmax(dim=-1).numpy()
 
-    W, b, _ = fit_fisher_lda(s_x, s_y, device="cpu")
-    ens_prob, _, text_prob = compute_fisher_ensemble_probs(
-        fisher_weights=W, fisher_biases=b, joint_features=q_t,
-        bioclip_features=q_bio, text_prototypes=text_protos,
-        scale=SCALE, w_lda=W_LDA, device="cpu")
-    ind_pred = ens_prob.argmax(dim=-1).numpy()
-    lda_logits = q_t @ W.t() + b
+# ---------------------------------------------------------------- main
+def main():
+    from PIL import Image  # noqa: F401
+    t0 = time.time()
+    data, ep_cache, class_names, healthy = load_8view_episodes()
+    bio, dino = data["bio_feats"], data["dino_feats"]
+    labels = data["labels"].numpy()
+    text_protos = data["bio_text_protos"]
+    n_classes = len(class_names)
 
-    ref_pred, ref_prob, (Wr, br) = refine_transductive(
-        support_features=s_x, support_labels=s_y, query_features=q_t,
-        initial_preds=ind_pred, confidences=ens_prob.max(dim=-1).values,
-        text_prob=text_prob, n_classes=n_classes, support_weight=3,
-        max_anchors=20, conf_threshold=0.70, device="cpu", w_lda=W_LDA)
-    ref_logits = q_t @ Wr.t() + br
+    # ================= Part A: canonical single run (ep=0, 8-view) ==========
+    ep0 = ep_cache[0]
+    qi0 = ep0["qry_idx"]
+    q_y = labels[qi0]
+    sp0 = fit_split_mahalanobis(
+        ep0["s_bio"], ep0["s_dino"], ep0["s_y"], bio[qi0], dino[qi0],
+        text_protos, n_classes, support_weight=3, max_anchors=20, conf_threshold=0.70,
+        s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT, scale=SCALE, w_lda=W_LDA,
+    )
+    t1_raw_logits_unscaled = sp0["ld_ind_raw"]
+    t1_raw_prob_unscaled = F.softmax(torch.from_numpy(t1_raw_logits_unscaled).float(), dim=-1)
+    t1_cal_prob = torch.from_numpy(sp0["t1_prob_raw"]).float()
+    t1_adj_prob = torch.from_numpy(apply_healthy_cost(sp0["t1_prob_raw"], healthy, BETA_H)).float()
+    ind_adj_prob = torch.from_numpy(apply_healthy_cost(sp0["split_ind_prob"], healthy, BETA_H)).float()
+    tr_adj_prob = torch.from_numpy(apply_healthy_cost(sp0["split_tr_prob"], healthy, BETA_H)).float()
+
+    rpt_ind, _ = tier_report(sp0["t1_prob_raw"], sp0["split_ind_prob"], q_y, healthy, n_classes, TAU)
+    rpt_ref, rt0 = tier_report(sp0["t1_prob_raw"], sp0["split_tr_prob"], q_y, healthy, n_classes, TAU)
+    casc_prob = torch.from_numpy(rt0["casc_prob"]).float()
+    casc_pred = casc_prob.argmax(dim=-1).numpy()
+    c_score = rt0["conf1"]
+    t1_pred = t1_adj_prob.argmax(dim=-1).numpy()
+    ref_pred = tr_adj_prob.argmax(dim=-1).numpy()
+
+    cm = np.zeros((n_classes, n_classes), dtype=int)
+    for yt_i, yp_i in zip(q_y, casc_pred):
+        cm[int(yt_i), int(yp_i)] += 1
 
     single = dict(
         n_queries=len(q_y),
         tier1_all_acc_pct=float(100 * (t1_pred == q_y).mean()),
-        fisher_all_acc_pct=float(100 * (ind_pred == q_y).mean()),
-        refined_all_acc_pct=float(100 * (ref_pred == q_y).mean()),
-        routing_inductive=tier_report(c_score, t1_pred, ind_pred, q_y, healthy, TAU),
-        routing_refined=tier_report(c_score, t1_pred, ref_pred, q_y, healthy, TAU),
+        tier1_all_fnr_pct=calc_fnr(t1_pred, q_y, healthy),
+        split_ind_all_acc_pct=float(100 * (ind_adj_prob.argmax(-1).numpy() == q_y).mean()),
+        split_tr_all_acc_pct=float(100 * (ref_pred == q_y).mean()),
+        routing_inductive=rpt_ind,
+        routing_refined=rpt_ref,
+        confusion_matrix_casc=cm.tolist(),
     )
-    print(f"[A] single-run: T1-all {single['tier1_all_acc_pct']:.4f} | "
-          f"Fisher-all {single['fisher_all_acc_pct']:.4f} | refined-all {single['refined_all_acc_pct']:.4f}", flush=True)
-    print(f"[A] routing(refined) @tau={TAU}: {json.dumps(single['routing_refined'], indent=1)}", flush=True)
+    print(f"[A] ep0: T1-all {single['tier1_all_acc_pct']:.2f}% | SplitInd {single['split_ind_all_acc_pct']:.2f}% | "
+          f"SplitTr {single['split_tr_all_acc_pct']:.2f}% | Casc@0.90 {rpt_ref['cascaded_acc_pct']:.2f}% "
+          f"(exit {rpt_ref['fast_exit_pct']:.1f}%, nohf_blk {rpt_ref['nohf_blocked_pct']:.1f}%, FNR {rpt_ref['cascaded_fnr_pct']:.2f}%)", flush=True)
 
-    # Gate-rule diagnostics: which acceptance rule could yield the paper's 88.4%?
-    t1_maxp = t1_prob.max(dim=-1).values.numpy()
-    top2 = np.sort(t1_prob.numpy(), axis=1)[:, -2:]
-    t1_margin = top2[:, 1] - top2[:, 0]
-    gate_diag = {}
-    for rule, mask in [("shannon_C_ge_0.35", c_score >= 0.35),
-                       ("maxprob_ge_0.35", t1_maxp >= 0.35),
-                       ("maxprob_ge_0.50", t1_maxp >= 0.50),
-                       ("margin_ge_0.35", t1_margin >= 0.35)]:
-        gate_diag[rule] = dict(
-            coverage_pct=float(100 * mask.mean()),
-            accepted_acc_pct=float(100 * (t1_pred[mask] == q_y[mask]).mean()) if mask.any() else None)
-    single["gate_rule_diagnostics"] = gate_diag
-    single["c_score_quantiles"] = {str(q): float(np.quantile(c_score, q)) for q in [0.1, 0.25, 0.5, 0.75, 0.9, 0.95]}
-    print(f"[A] gate-rule diagnostics: {json.dumps(gate_diag)}", flush=True)
-    print(f"[A] C(x) quantiles: {single['c_score_quantiles']}", flush=True)
-
-    # ================= Part B: 30-episode tier-separated routing ============
-    class_indices = [np.where(labels == c)[0].tolist() for c in range(n_classes)]
+    # ================= Part B: 30-episode 8-view tier-separated routing ===
     ep_reps_ind, ep_reps_ref, ep_store = [], [], []
-    for ep in range(N_EPISODES):
-        rng = random.Random(SEED + ep * 17)
-        si, qi_ep = [], []
-        for c in range(n_classes):
-            sh = class_indices[c].copy()
-            rng.shuffle(sh)
-            si.extend(sh[:K_SHOT])
-            qi_ep.extend(sh[K_SHOT:])
-        sx, sy = joint[si], labels[si]
-        qx, qy = joint[qi_ep], labels[qi_ep]
-        qt = torch.tensor(qx, dtype=torch.float32)
-        dp = compute_class_prototypes(dino[si], torch.tensor(labels[si]), n_classes)
-        tl = SCALE * (dino[qi_ep] @ dp.t())
-        tp = F.softmax(tl, dim=-1)
-        cs = calculate_shannon_confidence(tp, n_classes).numpy()
-        t1p = tl.argmax(dim=-1).numpy()
-        We, be, _ = fit_fisher_lda(sx, sy, device="cpu")
-        ep_prob, _, tp_txt = compute_fisher_ensemble_probs(
-            fisher_weights=We, fisher_biases=be, joint_features=qt,
-            bioclip_features=bio[qi_ep], text_prototypes=text_protos,
-            scale=SCALE, w_lda=W_LDA, device="cpu")
-        ip = ep_prob.argmax(dim=-1).numpy()
-        rp, _, _ = refine_transductive(
-            support_features=sx, support_labels=sy, query_features=qt,
-            initial_preds=ip, confidences=ep_prob.max(dim=-1).values,
-            text_prob=tp_txt, n_classes=n_classes, support_weight=3,
-            max_anchors=20, conf_threshold=0.70, device="cpu", w_lda=W_LDA)
-        ep_reps_ind.append(tier_report(cs, t1p, ip, qy, healthy, TAU))
-        ep_reps_ref.append(tier_report(cs, t1p, rp, qy, healthy, TAU))
-        ep_store.append(dict(c=cs, t1=t1p, ref=rp, y=qy))
-    keys = ["fast_exit_pct", "tier1_acc_pct", "tier2_acc_pct", "cascaded_acc_pct",
-            "cascaded_f1_pct", "tier1_fnr_pct", "tier2_fnr_pct", "blended_latency_ms"]
+    for c_ep in ep_cache:
+        qi = c_ep["qry_idx"]; qy = labels[qi]
+        sp = fit_split_mahalanobis(
+            c_ep["s_bio"], c_ep["s_dino"], c_ep["s_y"], bio[qi], dino[qi],
+            text_protos, n_classes, support_weight=3, max_anchors=20, conf_threshold=0.70,
+            s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT, scale=SCALE, w_lda=W_LDA,
+        )
+        ri, _ = tier_report(sp["t1_prob_raw"], sp["split_ind_prob"], qy, healthy, n_classes, TAU)
+        rr, _ = tier_report(sp["t1_prob_raw"], sp["split_tr_prob"], qy, healthy, n_classes, TAU)
+        ep_reps_ind.append(ri)
+        ep_reps_ref.append(rr)
+        ep_store.append(dict(t1_raw=sp["t1_prob_raw"], t2_raw=sp["split_tr_prob"], y=qy))
+
+    keys = ["fast_exit_pct", "conf_pass_pct", "nohf_blocked_pct",
+            "tier1_acc_pct", "tier2_acc_pct", "cascaded_acc_pct",
+            "cascaded_f1_pct", "cascaded_fnr_pct", "tier1_fnr_pct", "tier2_fnr_pct",
+            "blended_latency_ms"]
     episodes = dict(inductive=summarize(ep_reps_ind, keys),
                     refined=summarize(ep_reps_ref, keys),
                     per_episode_refined=ep_reps_ref)
-    print(f"[B] 30-ep refined routing: fast-exit {episodes['refined']['fast_exit_pct']['mean']:.2f}% | "
-          f"T1 acc {episodes['refined']['tier1_acc_pct']['mean']:.2f} | "
-          f"T2 acc {episodes['refined']['tier2_acc_pct']['mean']:.2f} | "
-          f"casc {episodes['refined']['cascaded_acc_pct']['mean']:.2f}", flush=True)
+    print(f"[B] 30-ep 8-view routing @tau=0.90: fast-exit {episodes['refined']['fast_exit_pct']['mean']:.2f}% "
+          f"(nohf_blk {episodes['refined']['nohf_blocked_pct']['mean']:.2f}%) | "
+          f"T1 acc {episodes['refined']['tier1_acc_pct']['mean']:.2f}% | "
+          f"T2 acc {episodes['refined']['tier2_acc_pct']['mean']:.2f}% | "
+          f"casc {episodes['refined']['cascaded_acc_pct']['mean']:.2f}% "
+          f"FNR {episodes['refined']['cascaded_fnr_pct']['mean']:.2f}%", flush=True)
 
-    # ================= Part C: calibration audit (single run) ===============
-    # Independent stratified 50/50 calibration/test split of the query set
+    # ================= Part C: calibration audit (ep=0 8-view) ============
     rng = np.random.RandomState(SEED)
     cal_mask = np.zeros(len(q_y), dtype=bool)
     for c in range(n_classes):
-        idx = np.where(q_y == c)[0]
-        rng.shuffle(idx)
+        idx = np.where(q_y == c)[0]; rng.shuffle(idx)
         cal_mask[idx[: len(idx) // 2]] = True
     test_mask = ~cal_mask
 
-    def audit(prob, logits, name, power=False, blend=None):
+    def audit(prob, logits, name, power=False):
         conf = prob.max(dim=-1).values.numpy()
         pred = prob.argmax(dim=-1).numpy()
+        pb_np = prob.numpy()
         correct = (pred == q_y).astype(float)
         full = bin_stats(conf, correct)
+        full["brier"] = multiclass_brier(pb_np, q_y, n_classes)
+        full["aurc_pct"] = risk_coverage(conf, correct)["aurc_pct"]
+        full["fnr_pct"] = calc_fnr(pred, q_y, healthy)
         full_ad = bin_stats(conf, correct, adaptive=True)
-        T, probs_at = fit_temperature(
-            logits, q_y, cal_mask,
-            power_probs=prob if power else None, blend_text=blend)
+        T, probs_at = fit_temperature(logits, q_y, cal_mask, power_probs=prob if power else None)
         p_ts = probs_at(T)
         conf_ts = p_ts.max(dim=-1).values.numpy()
         corr_ts = (p_ts.argmax(dim=-1).numpy() == q_y).astype(float)
         held = bin_stats(conf_ts[test_mask], corr_ts[test_mask])
+        held["brier"] = multiclass_brier(p_ts.numpy()[test_mask], q_y[test_mask], n_classes)
         held_raw = bin_stats(conf[test_mask], correct[test_mask])
-        T_or, _ = fit_temperature(
-            logits, q_y, test_mask,
-            power_probs=prob if power else None, blend_text=blend)
-        print(f"[C] {name}: ECE {full['ece_pct']:.2f} MCE {full['mce_pct']:.2f} | "
-              f"T_fit={T:.3f} (oracle {T_or:.3f}) | held-out ECE {held_raw['ece_pct']:.2f}->{held['ece_pct']:.2f} "
-              f"MCE {held_raw['mce_pct']:.2f}->{held['mce_pct']:.2f}", flush=True)
+        held_raw["brier"] = multiclass_brier(pb_np[test_mask], q_y[test_mask], n_classes)
+        T_or, _ = fit_temperature(logits, q_y, test_mask, power_probs=prob if power else None)
+        print(f"[C] {name}: ECE {full['ece_pct']:.2f}% MCE {full['mce_pct']:.2f}% Brier {full['brier']:.4f} "
+              f"FNR {full['fnr_pct']:.2f}% | T_fit={T:.3f} (inv={1/T:.3f}, oracle {T_or:.3f}) | "
+              f"held-out ECE {held_raw['ece_pct']:.2f}->{held['ece_pct']:.2f}", flush=True)
         return dict(full_equal_width=full, full_equal_mass=full_ad,
                     T_fitted_calib=T, T_oracle_test=T_or,
                     heldout_before=held_raw, heldout_after=held,
@@ -323,59 +399,52 @@ def main():
 
     calib = dict(
         n_calib=int(cal_mask.sum()), n_test=int(test_mask.sum()),
-        tier1=audit(t1_prob, t1_logits, "Tier-1 (gate input)"),
-        tier2_inductive=audit(ens_prob, lda_logits, "Tier-2 inductive (logit TS)", blend=text_prob),
-        tier2_refined=audit(ref_prob, ref_logits, "Tier-2 refined (logit TS)", blend=text_prob),
-        tier2_refined_power=audit(ref_prob, ref_logits, "Tier-2 refined (power TS, paper style)", power=True),
+        tier1_raw_unscaled=audit(t1_raw_prob_unscaled, torch.from_numpy(t1_raw_logits_unscaled).float(), "Tier-1 Mahal raw (s=1.0)"),
+        tier1_mahal_cal=audit(t1_cal_prob, torch.from_numpy(sp0["t1_logits"]).float(), "Tier-1 Mahal_cal (s_cal=0.0438)"),
+        tier1_mahal_cal_b070=audit(t1_adj_prob, torch.log(t1_adj_prob + 1e-12), "Tier-1 Mahal_cal (b=0.70)", power=True),
+        split_ind_b070=audit(ind_adj_prob, torch.log(ind_adj_prob + 1e-12), "Split-Fisher Ind (b=0.70)", power=True),
+        split_tr_b070=audit(tr_adj_prob, torch.log(tr_adj_prob + 1e-12), "Split-Fisher Trans (b=0.70)", power=True),
+        cascaded_b070_t090_nohf=audit(casc_prob, torch.log(casc_prob + 1e-12), "Cascaded (b=0.70, tau=0.90, nohf)", power=True),
+        pd_official_5way=eval_pd_official_calibration(),
     )
-    # Paper's hardcoded T=0.50 power scaling, for direct comparison
-    p_paper = F.softmax(torch.log(ref_prob + 1e-12) / 0.50, dim=-1)
-    conf_pp = p_paper.max(dim=-1).values.numpy()
-    corr_pp = (p_paper.argmax(dim=-1).numpy() == q_y).astype(float)
-    calib["paper_T0.50_power"] = dict(
-        full_equal_width=bin_stats(conf_pp, corr_pp),
-        heldout=bin_stats(conf_pp[test_mask], corr_pp[test_mask]))
-    print(f"[C] paper T=0.50 power: ECE {calib['paper_T0.50_power']['full_equal_width']['ece_pct']:.2f} "
-          f"MCE {calib['paper_T0.50_power']['full_equal_width']['mce_pct']:.2f}", flush=True)
 
     # ================= Part D: risk-coverage ================================
     rc = dict(
-        tier1_maxprob=risk_coverage(t1_prob.max(dim=-1).values.numpy(), (t1_pred == q_y)),
+        tier1_maxprob=risk_coverage(t1_adj_prob.max(dim=-1).values.numpy(), (t1_pred == q_y)),
         gate_score=risk_coverage(c_score, (t1_pred == q_y)),
-        refined_conf=risk_coverage(ref_prob.max(dim=-1).values.numpy(), (ref_pred == q_y)),
+        refined_conf=risk_coverage(tr_adj_prob.max(dim=-1).values.numpy(), (ref_pred == q_y)),
+        cascaded_conf=risk_coverage(casc_prob.max(dim=-1).values.numpy(), (casc_pred == q_y)),
     )
     gate_pt = single["routing_refined"]
     rc["gate_operating_point"] = dict(
         coverage_pct=gate_pt["fast_exit_pct"],
-        risk_pct=100 - gate_pt["tier1_acc_pct"])
-    for k in ["tier1_maxprob", "gate_score", "refined_conf"]:
-        cov = np.array(rc[k]["coverage"]); risk = np.array(rc[k]["risk"])
-        j = int(np.argmin(np.abs(cov - 0.884)))
-        rc[k]["risk_at_88.4pct_coverage"] = float(100 * risk[j])
-        print(f"[D] {k}: AURC {rc[k]['aurc_pct']:.3f}% | risk@88.4% cov {100*risk[j]:.3f}%", flush=True)
+        risk_pct=100.0 - gate_pt["tier1_acc_pct"],
+    )
 
-    # ================= Part E: tau sweep + independent tuning ===============
-    sweep_single = []
+    # ================= Part E: 30-ep tau sweep + independent tuning =======
+    sweep_single = [tier_report(sp0["t1_prob_raw"], sp0["split_tr_prob"], q_y, healthy, n_classes, tau)[0]
+                    for tau in TAU_GRID]
+    sweep_30ep, tune_rows, test_rows = [], [], []
     for tau in TAU_GRID:
-        r = tier_report(c_score, t1_pred, ref_pred, q_y, healthy, tau)
-        sweep_single.append(r)
-    # episode-level tuning: episodes 0-14 tune, 15-29 test
-    tune_rows, test_rows = [], []
-    for tau in TAU_GRID:
-        tr = [tier_report(e["c"], e["t1"], e["ref"], e["y"], healthy, tau) for e in ep_store[:15]]
-        te = [tier_report(e["c"], e["t1"], e["ref"], e["y"], healthy, tau) for e in ep_store[15:]]
-        tune_rows.append(dict(tau=tau, **summarize(tr, ["cascaded_acc_pct", "fast_exit_pct", "tier1_acc_pct"])))
-        test_rows.append(dict(tau=tau, **summarize(te, ["cascaded_acc_pct", "fast_exit_pct", "tier1_acc_pct", "blended_latency_ms"])))
-    best = max(tune_rows, key=lambda r: (r["cascaded_acc_pct"]["mean"], r["fast_exit_pct"]["mean"]))
+        all_r = [tier_report(e["t1_raw"], e["t2_raw"], e["y"], healthy, n_classes, tau)[0] for e in ep_store]
+        tr = all_r[:15]; te = all_r[15:]
+        sweep_30ep.append(dict(tau=tau, **summarize(all_r, keys)))
+        tune_rows.append(dict(tau=tau, **summarize(tr, ["cascaded_acc_pct", "cascaded_fnr_pct", "fast_exit_pct", "tier1_acc_pct", "blended_latency_ms"])))
+        test_rows.append(dict(tau=tau, **summarize(te, ["cascaded_acc_pct", "cascaded_fnr_pct", "fast_exit_pct", "tier1_acc_pct", "blended_latency_ms"])))
+        sr = sweep_30ep[-1]
+        print(f"[E] tau={tau:.2f}: exit={sr['fast_exit_pct']['mean']:5.1f}% (blk={sr['nohf_blocked_pct']['mean']:4.1f}%) | "
+              f"T1={sr['tier1_acc_pct']['mean']:6.2f}% | Casc={sr['cascaded_acc_pct']['mean']:6.2f}% | "
+              f"FNR={sr['cascaded_fnr_pct']['mean']:4.2f}% | Lat={sr['blended_latency_ms']['mean']:5.1f}ms", flush=True)
+
+    # Select tau satisfying FNR <= 1.0% with max fast-exit & accuracy on tune split
+    feasible = [r for r in tune_rows if r["cascaded_fnr_pct"]["mean"] <= 1.0] or tune_rows
+    best = max(feasible, key=lambda r: (round(r["cascaded_acc_pct"]["mean"], 2), r["fast_exit_pct"]["mean"]))
     tau_star = best["tau"]
-    at_035 = next(r for r in test_rows if abs(r["tau"] - 0.35) < 1e-9)
+    at_090 = next(r for r in test_rows if abs(r["tau"] - 0.90) < 1e-9)
     at_star = next(r for r in test_rows if abs(r["tau"] - tau_star) < 1e-9)
     tuning = dict(tau_grid=TAU_GRID, tune_episodes="0-14", test_episodes="15-29",
-                  tune_curve=tune_rows, test_curve=test_rows,
-                  tau_star=tau_star,
-                  test_at_tau_star=at_star, test_at_0p35=at_035)
-    print(f"[E] tau* tuned on eps 0-14 = {tau_star} | test casc acc: tau* "
-          f"{at_star['cascaded_acc_pct']['mean']:.2f} vs 0.35 {at_035['cascaded_acc_pct']['mean']:.2f}", flush=True)
+                  sweep_30ep=sweep_30ep, tune_curve=tune_rows, test_curve=test_rows,
+                  tau_star=tau_star, test_at_tau_star=at_star, test_at_0p90=at_090)
 
     # ================= figures ==============================================
     plt.rcParams.update({"font.size": 9, "font.family": "sans-serif"})
@@ -398,64 +467,77 @@ def main():
         ax.grid(True, ls=":", alpha=0.5); ax.legend(loc="upper left", fontsize=7.5)
 
     fig, axes = plt.subplots(2, 2, figsize=(10, 8.5))
-    reliability_panel(axes[0, 0], calib["tier1"]["full_equal_width"],
-                      "(a) Tier-1 gate probabilities (uncalibrated)", "#e74c3c")
-    reliability_panel(axes[0, 1], calib["tier1"]["ts_full_equal_width"],
-                      f"(b) Tier-1 after temperature scaling (T={calib['tier1']['T_fitted_calib']:.2f}, held-out fit)", "#2ecc71")
-    reliability_panel(axes[1, 0], calib["tier2_refined"]["full_equal_width"],
-                      "(c) Tier-2 refined consensus (uncalibrated)", "#e74c3c")
-    reliability_panel(axes[1, 1], calib["paper_T0.50_power"]["full_equal_width"],
-                      "(d) Tier-2 after power-transform T=0.50 (bin collapse)", "#f39c12")
+    reliability_panel(axes[0, 0], calib["tier1_raw_unscaled"]["full_equal_width"],
+                      "(a) Tier-1 Mahalanobis raw (s=1.0)", "#e74c3c")
+    reliability_panel(axes[0, 1], calib["tier1_mahal_cal"]["full_equal_width"],
+                      "(b) Tier-1 calibrated Mahal_cal (s_cal=0.0438)", "#2ecc71")
+    reliability_panel(axes[1, 0], calib["split_tr_b070"]["full_equal_width"],
+                      "(c) Tier-2 Split-Fisher Trans (b=0.70)", "#e67e22")
+    reliability_panel(axes[1, 1], calib["split_tr_b070"]["ts_full_equal_width"],
+                      f"(d) Tier-2 Split-Fisher TS (T={calib['split_tr_b070']['T_fitted_calib']:.2f})", "#2980b9")
     fig.tight_layout()
     for ext in ["pdf", "png"]:
         fig.savefig(HERE / f"fig_reliability.{ext}", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(6.2, 4.6))
-    for k, lbl, col in [("tier1_maxprob", "Tier-1 max-prob", "#e74c3c"),
+    for k, lbl, col in [("tier1_maxprob", "Tier-1 Mahal_cal max-prob", "#e74c3c"),
                         ("gate_score", "Shannon gate score C(x)", "#2980b9"),
-                        ("refined_conf", "Tier-2 refined confidence", "#27ae60")]:
-        ax.plot(rc[k]["coverage"], np.array(rc[k]["risk"]) * 100, color=col, lw=1.6,
+                        ("refined_conf", "Tier-2 Split-Fisher confidence", "#27ae60")]:
+        ax.plot(np.array(rc[k]["coverage"]) * 100, np.array(rc[k]["risk"]) * 100, color=col, lw=1.6,
                 label=f"{lbl} (AURC={rc[k]['aurc_pct']:.2f}%)")
     gp = rc["gate_operating_point"]
-    ax.scatter([gp["coverage_pct"] / 100], [gp["risk_pct"]], color="black", zorder=5, marker="D",
-               label=f"Gate @tau=0.35 (cov={gp['coverage_pct']:.1f}%, risk={gp['risk_pct']:.2f}%)")
-    ax.set_xlabel("Coverage"); ax.set_ylabel("Selective risk (%)")
-    ax.set_title("Risk-Coverage: uncertainty-based routing (PlantVillage single run)")
+    ax.scatter([gp["coverage_pct"]], [gp["risk_pct"]], color="black", zorder=5, marker="D",
+               label=f"Gate @tau=0.90 (cov={gp['coverage_pct']:.1f}%, risk={gp['risk_pct']:.2f}%)")
+    ax.set_xlabel("Coverage (%)"); ax.set_ylabel("Selective risk (%)")
+    ax.set_title("Risk-Coverage: calibrated Mahalanobis routing (PV 8-view)")
     ax.grid(True, ls=":", alpha=0.5); ax.legend(fontsize=8)
     fig.tight_layout()
     for ext in ["pdf", "png"]:
         fig.savefig(HERE / f"fig_risk_coverage.{ext}", dpi=300, bbox_inches="tight")
+        fig.savefig(_PROJECT_ROOT / "paper" / f"fig_risk_coverage.{ext}", dpi=300, bbox_inches="tight")
+        fig.savefig(_PROJECT_ROOT / "paper" / "sections" / f"fig_risk_coverage.{ext}", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
     fig, ax1 = plt.subplots(figsize=(6.2, 4.4))
-    taus = [r["tau"] for r in sweep_single]
-    ax1.plot(taus, [r["fast_exit_pct"] for r in sweep_single], "o-", color="#2980b9", label="Fast-exit rate")
+    taus = [r["tau"] for r in sweep_30ep]
+    ax1.plot(taus, [r["fast_exit_pct"]["mean"] for r in sweep_30ep], "o-", color="#2980b9", label="Fast-exit rate")
     ax1.set_xlabel(r"Routing threshold $\tau$"); ax1.set_ylabel("Fast-exit rate (%)", color="#2980b9")
     ax2 = ax1.twinx()
-    ax2.plot(taus, [r["cascaded_acc_pct"] for r in sweep_single], "s-", color="#27ae60", label="Cascaded accuracy")
-    ax2.plot(taus, [r["tier1_acc_pct"] for r in sweep_single], "^--", color="#e74c3c", label="Tier-1 accepted accuracy")
+    ax2.plot(taus, [r["cascaded_acc_pct"]["mean"] for r in sweep_30ep], "s-", color="#27ae60", label="Cascaded accuracy")
+    ax2.plot(taus, [r["tier1_acc_pct"]["mean"] for r in sweep_30ep], "^--", color="#e74c3c", label="Tier-1 accepted accuracy")
     ax2.set_ylabel("Accuracy (%)")
-    ax1.axvline(0.35, color="gray", ls="--", lw=1)
-    ax1.text(0.355, 5, r"$\tau=0.35$ (paper)", fontsize=8, color="gray")
+    ax1.axvline(0.90, color="black", ls="--", lw=1)
+    ax1.text(0.84, 5, r"$\tau=0.90$", fontsize=8, color="black")
     h1, l1 = ax1.get_legend_handles_labels(); h2, l2 = ax2.get_legend_handles_labels()
-    ax1.legend(h1 + h2, l1 + l2, loc="center right", fontsize=8)
+    ax1.legend(h1 + h2, l1 + l2, loc="center left", fontsize=8)
     ax1.grid(True, ls=":", alpha=0.5)
-    ax1.set_title(r"Routing threshold sensitivity (single run, refined Tier-2)")
+    ax1.set_title(r"Routing threshold sensitivity (30-ep PV 8-view, b=0.70, nohf)")
     fig.tight_layout()
     for ext in ["pdf", "png"]:
         fig.savefig(HERE / f"fig_tau_sensitivity.{ext}", dpi=300, bbox_inches="tight")
+        fig.savefig(_PROJECT_ROOT / "paper" / f"fig_tau_sensitivity.{ext}", dpi=300, bbox_inches="tight")
+        fig.savefig(_PROJECT_ROOT / "paper" / "sections" / f"fig_tau_sensitivity.{ext}", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
     # ================= persist ==============================================
-    out = dict(protocol=dict(seed=SEED, episodes=N_EPISODES, k_shot=K_SHOT, scale=SCALE,
-                             w_lda=W_LDA, tau=TAU, cache=str(CACHE),
-                             single_run_support="8-view augmented (N=440)",
-                             episode_support="raw 5-shot (benchmark protocol)"),
-               single_run=single, episodes_30=episodes, calibration=calib,
-               risk_coverage=rc, tau_sensitivity=dict(single_run=sweep_single, **tuning))
-    (HERE / "routing_validation_results.json").write_text(json.dumps(out, indent=2))
-    print(f"\n[SUCCESS] saved routing_validation_results.json + 3 figures ({time.time()-t0:.0f}s)", flush=True)
+    out = dict(
+        date="2026-12-06",
+        protocol=dict(seed=SEED, episodes=N_EPISODES, k_shot=K_SHOT, n_views=N_VIEWS,
+                      scale=SCALE, w_lda=W_LDA, s_cal=S_CAL_DEFAULT, s_split=S_SPLIT_DEFAULT,
+                      beta_h=BETA_H, tau=TAU, nohf=True, cache=str(CACHE),
+                      single_run_support="8-view augmented (N=440)",
+                      episode_support="30-ep 8-view augmented (N=440)"),
+        single_run=single,
+        episodes_30=episodes,
+        calibration=calib,
+        risk_coverage=rc,
+        tau_sensitivity=dict(single_run=sweep_single, **tuning),
+        runtime_seconds=round(time.time() - t0, 1),
+    )
+    out_path = HERE / "routing_validation_results_2026-12-06.json"
+    out_path.write_text(json.dumps(out, indent=2))
+    print(f"\n[SUCCESS] saved {out_path.name} + 3 figures ({time.time()-t0:.0f}s)", flush=True)
 
 
 if __name__ == "__main__":

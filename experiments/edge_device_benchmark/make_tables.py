@@ -156,6 +156,9 @@ def main():
     fe = lat.get("fast_exit_fraction")
     fe_txt = "--" if fe is None else f"{100.0 * fe:.2f}\\%"
     lines.append(f"Fast-exit fraction & {fe_txt} & -- & -- \\\\")
+    nb = lat.get("nohf_blocked_fraction")
+    if nb is not None:
+        lines.append(f"Healthy escalated by \\texttt{{nohf}} & {100.0 * nb:.2f}\\% & -- & -- \\\\")
     lines.append(f"Sustained throughput (FPS) & {sus.get('throughput_fps', '--')} & -- & -- \\\\")
     if energy_mj is not None:
         lines.append(f"Energy (mJ/inference) & {energy_mj:.2f} & -- & -- \\\\")
@@ -186,13 +189,21 @@ def main():
         lines.append(f"Cholesky factorization & {stat(adapt.get('cholesky_ms'))} & $O(d^3/3)$ \\\\")
         lines.append(f"Projection solve ($W,b$) & {stat(adapt.get('solve_W_ms'))} & $O(Cd^2)$ \\\\")
         lines.append("\\midrule")
-        lines.append(f"Algebraic recalibration total & {stat(adapt.get('algebra_total_ms'))} & -- \\\\")
-        lines.append(f"Full adaptation (extraction + algebra) & {num(adapt.get('full_adaptation_ms'), 1)} & -- \\\\")
+        lines.append(f"Algebraic recalibration total (joint 896-D) & {stat(adapt.get('algebra_total_ms'))} & -- \\\\")
+        lines.append(f"Full adaptation (extraction + 896-D algebra) & {num(adapt.get('full_adaptation_ms'), 1)} & -- \\\\")
+        sp = adapt.get("split_adaptation")
+        if isinstance(sp, dict):
+            lines.append("\\midrule")
+            lines.append(f"Split BioCLIP block ($d=512$) & {stat(sp.get('bio_algebra_total_ms'))} & $O(N d_{{bio}}^2 + d_{{bio}}^3/3)$ \\\\")
+            lines.append(f"Split DINOv2 block ($d=384$) & {stat(sp.get('dino_algebra_total_ms'))} & $O(N d_{{dino}}^2 + d_{{dino}}^3/3)$ \\\\")
+            lines.append(f"Split algebraic total ($512+384$) & {stat(sp.get('split_algebra_total_ms'))} & {num(sp.get('speedup_vs_896x'), 2)}$\\times$ vs 896-D \\\\")
+            lines.append(f"Full adaptation (extraction + split algebra) & {num(sp.get('full_adaptation_ms'), 1)} & -- \\\\")
         lines.append("\\bottomrule")
         lines.append("\\end{tabular}")
         lines.append("\\end{table}")
         lines.append("")
-        lines.append(f"% Shrinkage intensity alpha = {adapt.get('shrinkage_alpha', '--')}; "
+        lines.append(f"% Gate config: tau={lat.get('tau', '--')}, beta_h={lat.get('beta_h', '--')}, nohf={lat.get('nohf', '--')}; "
+                     f"shrinkage alpha={adapt.get('shrinkage_alpha', '--')}; "
                      f"thermal status start/max/end = {sus.get('thermal_start')}/"
                      f"{sus.get('thermal_max')}/{sus.get('thermal_end')}")
     else:

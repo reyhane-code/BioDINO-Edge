@@ -1,0 +1,204 @@
+{
+  "date": "2026-12-06",
+  "dataset": "plantdoc-official",
+  "lambda": 2.0,
+  "episodes": 50,
+  "regime_27way": {
+    "laplacianshot": {
+      "acc": 33.89830508474576,
+      "f1": 23.821306836899556,
+      "fnr": 9.58904109589041
+    },
+    "split_tr_b070": {
+      "acc": 58.05084745762712,
+      "f1": 56.987625123160036,
+      "fnr": 0.684931506849315
+    },
+    "casc_b070_t090_nohf": {
+      "acc": 58.05084745762712,
+      "f1": 56.987625123160036,
+      "fnr": 0.684931506849315
+    },
+    "n_queries": 236,
+    "n_classes": 27
+  },
+  "regime_5way_fresh": {
+    "laplacianshot": {
+      "acc": {
+        "mean": 60.93,
+        "std": 15.84
+      },
+      "f1": {
+        "mean": 48.54,
+        "std": 19.4
+      },
+      "fnr": {
+        "mean": 3.9,
+        "std": 10.97
+      }
+    },
+    "split_tr_b070": {
+      "acc": {
+        "mean": 84.91,
+        "std": 10.21
+      },
+      "f1": {
+        "mean": 84.81,
+        "std": 10.34
+      },
+      "fnr": {
+        "mean": 0.92,
+        "std": 3.11
+      }
+    },
+    "casc_b070_t090_nohf": {
+      "acc": {
+        "mean": 84.13,
+        "std": 10.45
+      },
+      "f1": {
+        "mean": 84.03,
+        "std": 10.65
+      },
+      "fnr": {
+        "mean": 0.92,
+        "std": 3.11
+      }
+    },
+    "paired_split_vs_lap_acc": {
+      "pair": "split_tr_b070 vs laplacianshot (acc)",
+      "mean_a": 60.93,
+      "std_a": 15.84,
+      "mean_b": 84.91,
+      "std_b": 10.21,
+      "delta_pp": 23.98,
+      "paired_t": 13.851767145212238,
+      "paired_p": 1.438559740083684e-18,
+      "wilcoxon_p": 9.066026281609868e-10,
+      "sign_p": 2.2666313270747196e-12,
+      "wins": 48,
+      "losses": 2,
+      "ties": 0
+    },
+    "paired_casc_vs_lap_acc": {
+      "pair": "casc_b070_t090_nohf vs laplacianshot (acc)",
+      "mean_a": 60.93,
+      "std_a": 15.84,
+      "mean_b": 84.13,
+      "std_b": 10.45,
+      "delta_pp": 23.21,
+      "paired_t": 13.043934633953086,
+      "paired_p": 1.4759802894045926e-17,
+      "wilcoxon_p": 8.881784197001252e-15,
+      "sign_p": 2.2666313270747196e-12,
+      "wins": 48,
+      "losses": 2,
+      "ties": 0
+    },
+    "paired_casc_vs_lap_fnr": {
+      "pair": "casc_b070_t090_nohf vs laplacianshot (fnr)",
+      "mean_a": 3.9,
+      "std_a": 10.97,
+      "mean_b": 0.92,
+      "std_b": 3.11,
+      "delta_pp": -2.98,
+      "paired_t": -1.840996444285997,
+      "paired_p": 0.07168063133864093,
+      "wilcoxon_p": 0.15195618574341052,
+      "sign_p": 1.0,
+      "wins": 6,
+      "losses": 7,
+      "ties": 37
+    }
+  },
+  "regime_5way_fixed": {
+    "laplacianshot": {
+      "acc": {
+        "mean": 62.02,
+        "std": 16.43
+      },
+      "f1": {
+        "mean": 50.46,
+        "std": 19.79
+      },
+      "fnr": {
+        "mean": 6.02,
+        "std": 13.27
+      }
+    },
+    "split_tr_b070": {
+      "acc": {
+        "mean": 82.59,
+        "std": 12.49
+      },
+      "f1": {
+        "mean": 82.44,
+        "std": 12.54
+      },
+      "fnr": {
+        "mean": 0.25,
+        "std": 1.03
+      }
+    },
+    "casc_b070_t090_nohf": {
+      "acc": {
+        "mean": 81.27,
+        "std": 12.51
+      },
+      "f1": {
+        "mean": 81.09,
+        "std": 12.55
+      },
+      "fnr": {
+        "mean": 0.25,
+        "std": 1.03
+      }
+    },
+    "paired_split_vs_lap_acc": {
+      "pair": "split_tr_b070 vs laplacianshot (acc)",
+      "mean_a": 62.02,
+      "std_a": 16.43,
+      "mean_b": 82.59,
+      "std_b": 12.49,
+      "delta_pp": 20.57,
+      "paired_t": 10.076763239729987,
+      "paired_p": 1.5608566447905962e-13,
+      "wilcoxon_p": 3.0590057904032074e-09,
+      "sign_p": 1.312585595769633e-10,
+      "wins": 45,
+      "losses": 3,
+      "ties": 2
+    },
+    "paired_casc_vs_lap_acc": {
+      "pair": "casc_b070_t090_nohf vs laplacianshot (acc)",
+      "mean_a": 62.02,
+      "std_a": 16.43,
+      "mean_b": 81.27,
+      "std_b": 12.51,
+      "delta_pp": 19.24,
+      "paired_t": 9.573697622389496,
+      "paired_p": 8.377836904809228e-13,
+      "wilcoxon_p": 4.047394696572384e-09,
+      "sign_p": 1.5138326148189662e-09,
+      "wins": 44,
+      "losses": 4,
+      "ties": 2
+    },
+    "paired_casc_vs_lap_fnr": {
+      "pair": "casc_b070_t090_nohf vs laplacianshot (fnr)",
+      "mean_a": 6.02,
+      "std_a": 13.27,
+      "mean_b": 0.25,
+      "std_b": 1.03,
+      "delta_pp": -5.77,
+      "paired_t": -3.1328607069026138,
+      "paired_p": 0.00292019313468975,
+      "wilcoxon_p": 0.0018714329102470324,
+      "sign_p": 0.00341796875,
+      "wins": 1,
+      "losses": 12,
+      "ties": 37
+    }
+  },
+  "runtime_seconds": 59.8
+}

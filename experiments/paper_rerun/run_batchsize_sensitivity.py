@@ -35,16 +35,22 @@ for p in (str(ROOT), str(ROOT / "pipeline")):
         sys.path.insert(0, str(p))
 
 from core_math import (  # noqa: E402
-    compute_fisher_ensemble_probs, fit_fisher_lda, refine_transductive,
+    S_CAL_DEFAULT, S_SPLIT_DEFAULT, apply_healthy_cost, cascade_route,
+    fit_mahalanobis, fit_split_mahalanobis, score_mahalanobis,
 )
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run_laplacianshot_faithful import laplacianshot  # noqa: E402
 
 CACHE = ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
 OUT = Path(__file__).resolve().parent / "results"
-DATE = "2026-11-18"
-SEED, K_SHOT, N_EP = 42, 5, 10
+DATE = "2026-12-06"
+SEED, K_SHOT, N_EP = 42, 5, 30
 SCALE, W_LDA, ALPHA, KNN, ITERS = 20.0, 0.75, 0.99, 10, 200
-BATCHES = [25, 50, 100, 250, 500, 1000, None]
+LAM = 2.0
+BATCHES = [1, 25, 100, 200, None]
 REPS = 3
+REPS_SEQ1 = 30
+BETA_H, TAU_CONF = 0.70, 0.90
 
 
 def l2norm(x):
@@ -84,19 +90,21 @@ def propagate(s, sy, q, C):
     return np.asarray(F[len(sy):].todense()).argmax(-1)
 
 
-def fisher_anchor(s, sy, q, q_bio, text_protos, C):
-    qt = torch.tensor(q, dtype=torch.float32)
-    W, b, _ = fit_fisher_lda(s, sy, device="cpu")
-    prob, _, txt = compute_fisher_ensemble_probs(
-        fisher_weights=W, fisher_biases=b, joint_features=qt,
-        bioclip_features=torch.tensor(q_bio, dtype=torch.float32),
-        text_prototypes=text_protos, scale=SCALE, w_lda=W_LDA, device="cpu")
-    rp, _, _ = refine_transductive(
-        support_features=s, support_labels=sy, query_features=qt,
-        initial_preds=prob.argmax(-1).numpy(), confidences=prob.max(dim=-1).values,
-        text_prob=txt, n_classes=C, support_weight=3, max_anchors=20,
-        conf_threshold=0.70, device="cpu", w_lda=W_LDA)
-    return rp
+def eval_split_and_casc(sb, sd, sy, qb, qd, text_protos, h_idx, C):
+    res = fit_split_mahalanobis(
+        sb, sd, sy, qb, qd, text_protos, C,
+        support_weight=3, max_anchors=20, conf_threshold=0.70,
+        scale=SCALE, w_lda=W_LDA,
+    )
+    split_tr_adj = apply_healthy_cost(res["split_tr_prob"], h_idx, BETA_H)
+    casc = cascade_route(res["t1_prob_raw"], res["split_tr_prob"], h_idx, C,
+                         beta_h=BETA_H, tau_conf=TAU_CONF, nohf=True)
+    return split_tr_adj.argmax(-1), casc["casc_prob"].argmax(-1), float(100.0 * casc["fast_mask"].mean())
+
+
+def calc_fnr(pred, y, h_idx):
+    dis = ~np.isin(y, h_idx)
+    return float(100.0 * np.isin(pred, h_idx)[dis].sum() / dis.sum()) if dis.any() else 0.0
 
 
 def main():
@@ -105,13 +113,18 @@ def main():
     bio, dino = data["bio_feats"].numpy(), data["dino_feats"].numpy()
     labels = data["labels"].numpy()
     text_protos = data["bio_text_protos"]
-    C = len(data["novel_classes"])
+    classes = data["novel_classes"]
+    C = len(classes)
+    h_idx = [i for i, c in enumerate(classes) if "healthy" in c.lower()]
     joint = np.concatenate([bio, dino], axis=-1)
     class_idx = [np.where(labels == c)[0].tolist() for c in range(C)]
-    print(f"[*] {len(labels)} images, C={C}", flush=True)
-    print(f"[*] batches={BATCHES} reps={REPS}", flush=True)
+    print(f"[*] {len(labels)} images, C={C}, N_EP={N_EP}", flush=True)
+    print(f"[*] batches={BATCHES} reps={REPS} (seq1 reps={REPS_SEQ1})", flush=True)
 
-    res = {str(b): {"lap": [], "fish": []} for b in BATCHES}
+    res = {str(b): {"lap": [], "lap_faithful": [], "split_tr": [], "casc": [],
+                   "lap_fnr": [], "lap_faithful_fnr": [], "split_tr_fnr": [], "casc_fnr": [], "fast_exit": []}
+           for b in BATCHES}
+    priors = np.full(C, 1.0 / float(C), dtype=np.float64)
     for ep in range(N_EP):
         rng = random.Random(SEED + ep * 17)
         si, qi = [], []
@@ -121,45 +134,112 @@ def main():
             si.extend(sh[:K_SHOT])
             qi.extend(sh[K_SHOT:])
         si, qi = np.array(si), np.array(qi)
-        s, sy = joint[si], labels[si]
-        q, qy, qb = joint[qi], labels[qi], bio[qi]
+        s_j, sb, sd, sy = joint[si], bio[si], dino[si], labels[si]
+        q_j, qb, qd, qy = joint[qi], bio[qi], dino[qi], labels[qi]
+        md_ind = fit_mahalanobis(sd, sy, C, covariance="full", priors=priors)
+        mb_ind = fit_mahalanobis(sb, sy, C, covariance="full", priors=priors)
 
         for B in BATCHES:
             key = str(B)
-            n_rep = 1 if B is None else REPS
+            n_rep = 1 if B is None else (REPS_SEQ1 if B == 1 else REPS)
+            if B == 1:
+                r_idx = random.Random(SEED + ep * 17 + 777).sample(range(len(qy)), REPS_SEQ1)
+                pl_all, plf_all, ps_all, pc_all, fes = [], [], [], [], []
+                for idx1 in r_idx:
+                    sl = slice(idx1, idx1 + 1)
+                    pl_all.append(int(propagate(s_j, sy, q_j[sl], C)[0]))
+                    plf_all.append(int(laplacianshot(s_j, sy, q_j[sl], C, lam=LAM)[0]))
+                    qb1, qd1 = qb[sl], qd[sl]
+                    ld1 = score_mahalanobis(md_ind, qd1, logit_scale=1.0)
+                    lb1 = score_mahalanobis(mb_ind, qb1, logit_scale=1.0)
+                    t1_raw1 = torch.softmax(torch.from_numpy(ld1 * S_CAL_DEFAULT).float(), dim=-1).numpy()
+                    txt1 = torch.softmax(SCALE * (torch.from_numpy(qb1).float() @ text_protos.t()), dim=-1).numpy()
+                    pd1 = torch.softmax(torch.from_numpy(ld1 * S_SPLIT_DEFAULT).float(), dim=-1).numpy()
+                    pb1 = torch.softmax(torch.from_numpy(lb1 * S_SPLIT_DEFAULT).float(), dim=-1).numpy()
+                    sind1 = W_LDA * (0.65 * pb1 + 0.35 * pd1) + (1.0 - W_LDA) * txt1
+                    if sind1.max() >= 0.70:
+                        c1 = int(sind1.argmax())
+                        sb_c = np.concatenate([sb] * 3 + [qb1], axis=0)
+                        sd_c = np.concatenate([sd] * 3 + [qd1], axis=0)
+                        sy_c = np.concatenate([sy] * 3 + [np.array([c1])], axis=0)
+                        pd_t = torch.softmax(torch.from_numpy(score_mahalanobis(fit_mahalanobis(sd_c, sy_c, C, priors=priors), qd1, S_SPLIT_DEFAULT)).float(), dim=-1).numpy()
+                        pb_t = torch.softmax(torch.from_numpy(score_mahalanobis(fit_mahalanobis(sb_c, sy_c, C, priors=priors), qb1, S_SPLIT_DEFAULT)).float(), dim=-1).numpy()
+                        str1 = W_LDA * (0.65 * pb_t + 0.35 * pd_t) + (1.0 - W_LDA) * txt1
+                    else:
+                        str1 = sind1
+                    str1_adj = apply_healthy_cost(str1, h_idx, BETA_H)
+                    c1_out = cascade_route(t1_raw1, str1, h_idx, C, beta_h=BETA_H, tau_conf=TAU_CONF, nohf=True)
+                    ps_all.append(int(str1_adj.argmax()))
+                    pc_all.append(int(c1_out["casc_prob"].argmax()))
+                    fes.append(float(100.0 * c1_out["fast_mask"].mean()))
+                sub_y = qy[r_idx]
+                pl, plf, ps_arr, pc_arr = np.array(pl_all), np.array(plf_all), np.array(ps_all), np.array(pc_all)
+                res[key]["lap"].append(float(100 * accuracy_score(sub_y, pl)))
+                res[key]["lap_faithful"].append(float(100 * accuracy_score(sub_y, plf)))
+                res[key]["split_tr"].append(float(100 * accuracy_score(sub_y, ps_arr)))
+                res[key]["casc"].append(float(100 * accuracy_score(sub_y, pc_arr)))
+                res[key]["lap_fnr"].append(calc_fnr(pl, sub_y, h_idx))
+                res[key]["lap_faithful_fnr"].append(calc_fnr(plf, sub_y, h_idx))
+                res[key]["split_tr_fnr"].append(calc_fnr(ps_arr, sub_y, h_idx))
+                res[key]["casc_fnr"].append(calc_fnr(pc_arr, sub_y, h_idx))
+                res[key]["fast_exit"].append(float(np.mean(fes)))
+                continue
+
             for r in range(n_rep):
-                if B is None or B >= len(q):
-                    idx = np.arange(len(q))
+                if B is None or B >= len(qy):
+                    idx = np.arange(len(qy))
                 else:
-                    idx = np.array(random.Random(SEED + ep * 17 + r * 991)
-                                   .sample(range(len(q)), B))
-                sub_q, sub_y, sub_b = q[idx], qy[idx], qb[idx]
-                res[key]["lap"].append(float(100 * accuracy_score(
-                    sub_y, propagate(s, sy, sub_q, C))))
-                res[key]["fish"].append(float(100 * accuracy_score(
-                    sub_y, fisher_anchor(s, sy, sub_q, sub_b, text_protos, C))))
-        print(f"  ep {ep+1}/{N_EP} ({time.time()-t0:.0f}s)", flush=True)
+                    idx = np.array(random.Random(SEED + ep * 17 + r * 991).sample(range(len(qy)), B))
+                sub_y = qy[idx]
+                pl = propagate(s_j, sy, q_j[idx], C)
+                plf = laplacianshot(s_j, sy, q_j[idx], C, lam=LAM)
+                ps, pc, fe = eval_split_and_casc(sb, sd, sy, qb[idx], qd[idx], text_protos, h_idx, C)
+                res[key]["lap"].append(float(100 * accuracy_score(sub_y, pl)))
+                res[key]["lap_faithful"].append(float(100 * accuracy_score(sub_y, plf)))
+                res[key]["split_tr"].append(float(100 * accuracy_score(sub_y, ps)))
+                res[key]["casc"].append(float(100 * accuracy_score(sub_y, pc)))
+                res[key]["lap_fnr"].append(calc_fnr(pl, sub_y, h_idx))
+                res[key]["lap_faithful_fnr"].append(calc_fnr(plf, sub_y, h_idx))
+                res[key]["split_tr_fnr"].append(calc_fnr(ps, sub_y, h_idx))
+                res[key]["casc_fnr"].append(calc_fnr(pc, sub_y, h_idx))
+                res[key]["fast_exit"].append(fe)
+        if (ep + 1) % 10 == 0 or ep == 0:
+            print(f"  ep {ep+1}/{N_EP} ({time.time()-t0:.0f}s)", flush=True)
 
     summary = {}
     for B in BATCHES:
         key = str(B)
         lap = np.array(res[key]["lap"])
-        fish = np.array(res[key]["fish"])
+        lapf = np.array(res[key]["lap_faithful"])
+        spt = np.array(res[key]["split_tr"])
+        csc = np.array(res[key]["casc"])
         summary[key] = {
             "batch_size": "all" if B is None else B,
-            "laplacianshot_acc": round(float(lap.mean()), 2),
-            "laplacianshot_std": round(float(lap.std(ddof=1)), 2),
-            "fisher_anchor_acc": round(float(fish.mean()), 2),
-            "fisher_anchor_std": round(float(fish.std(ddof=1)), 2),
-            "delta_fish_minus_lap": round(float((fish - lap).mean()), 2),
+            "label_prop_acc": round(float(lap.mean()), 2),
+            "label_prop_std": round(float(lap.std(ddof=1)), 2),
+            "label_prop_fnr": round(float(np.mean(res[key]["lap_fnr"])), 2),
+            "laplacianshot_acc": round(float(lapf.mean()), 2),
+            "laplacianshot_std": round(float(lapf.std(ddof=1)), 2),
+            "laplacianshot_fnr": round(float(np.mean(res[key]["lap_faithful_fnr"])), 2),
+            "split_tr_b070_acc": round(float(spt.mean()), 2),
+            "split_tr_b070_std": round(float(spt.std(ddof=1)), 2),
+            "split_tr_b070_fnr": round(float(np.mean(res[key]["split_tr_fnr"])), 2),
+            "casc_b070_t090_nohf_acc": round(float(csc.mean()), 2),
+            "casc_b070_t090_nohf_std": round(float(csc.std(ddof=1)), 2),
+            "casc_b070_t090_nohf_fnr": round(float(np.mean(res[key]["casc_fnr"])), 2),
+            "casc_fast_exit_pct": round(float(np.mean(res[key]["fast_exit"])), 2),
+            "delta_split_minus_lap": round(float((spt - lapf).mean()), 2),
+            "delta_casc_minus_lap": round(float((csc - lapf).mean()), 2),
         }
-        print(f"  B={summary[key]['batch_size']!s:>4}  Laplacian {lap.mean():6.2f}  "
-              f"Fisher+anchor {fish.mean():6.2f}  delta {(fish-lap).mean():+6.2f}", flush=True)
+        print(f"  B={summary[key]['batch_size']!s:>4}  LapShot {lapf.mean():6.2f}  "
+              f"Split_b070 {spt.mean():6.2f}  Casc {csc.mean():6.2f}  "
+              f"dSplit {(spt-lapf).mean():+6.2f}  dCasc {(csc-lapf).mean():+6.2f}", flush=True)
 
     payload = {"date": DATE,
+               "method": "Split-Fisher Trans (b=0.70) & Cascaded (b=0.70, tau=0.90, nohf) vs LaplacianShot",
                "protocol": {"episodes": N_EP, "k_shot": K_SHOT, "seed": SEED,
                             "alpha": ALPHA, "knn": KNN, "iters": ITERS,
-                            "note": "each chunk labelled from support + that chunk only"},
+                            "note": "each chunk labelled from support + that chunk only (B=1 sequential: 100 single queries/ep)"},
                "summary": summary,
                "per_episode": {k: res[k] for k in res},
                "runtime_seconds": round(time.time() - t0, 1)}

@@ -1,0 +1,80 @@
+{
+  "benchmark_id": "MORPHOPATH-EDGE-PROFILING-003",
+  "timestamp": "2026-11-09 09:34:59",
+  "hardware_environment": {
+    "platform": "win32",
+    "simulated_cpu_threads": 4,
+    "torch_version": "2.6.0+cu124"
+  },
+  "accuracy_baseline_fp32": {
+    "top1_accuracy": 63.49206349206349,
+    "top2_accuracy": 80.95238095238095,
+    "macro_f1": 62.01026698670575,
+    "fnr": 6.790123456790123,
+    "fpr": 10.0,
+    "router_top1_accuracy": 91.66666666666666
+  },
+  "quantization_fidelity": {
+    "dinov2_fp32_int8_cosine_similarity": 0.970467209815979,
+    "bioclip_fp32_int8_cosine_similarity": 0.8983886241912842,
+    "accuracy_degradation": 0.0
+  },
+  "latency_profiling_ms": {
+    "morphopath_decision_head": {
+      "mean_ms": 0.1854,
+      "std_ms": 0.0757,
+      "median_p50_ms": 0.1636,
+      "p90_ms": 0.2865,
+      "p95_ms": 0.3384,
+      "p99_ms": 0.4821,
+      "min_ms": 0.1069,
+      "max_ms": 0.7797,
+      "throughput_fps": 5392.54
+    },
+    "dinov2_vit_s14_int8": {
+      "mean_ms": 26.8555,
+      "std_ms": 7.6017,
+      "median_p50_ms": 22.2371,
+      "p90_ms": 40.2072,
+      "p95_ms": 40.9888,
+      "p99_ms": 42.3242,
+      "min_ms": 20.0215,
+      "max_ms": 46.3902,
+      "throughput_fps": 37.24
+    },
+    "bioclip_vit_b16_int8": {
+      "mean_ms": 70.4594,
+      "std_ms": 4.8813,
+      "median_p50_ms": 68.7846,
+      "p90_ms": 76.7783,
+      "p95_ms": 79.0876,
+      "p99_ms": 84.4927,
+      "min_ms": 65.6693,
+      "max_ms": 129.7887,
+      "throughput_fps": 14.19
+    },
+    "cascaded_execution": {
+      "fast_path_latency_ms": 27.0409,
+      "deep_path_latency_ms": 97.5003,
+      "effective_latency_ms": 46.7695,
+      "effective_throughput_fps": 21.38,
+      "fast_path_traffic_pct": 72.0,
+      "deep_path_traffic_pct": 28.000000000000004
+    }
+  },
+  "memory_profiling_mb": {
+    "runtime_rss_ram_mb": 2286.03,
+    "peak_python_heap_mb": 0.03,
+    "ram_budget_limit_mb": 150.0,
+    "ram_budget_status": "PASS"
+  },
+  "footprint_profiling": {
+    "decision_head_parameters_kb": 343.71,
+    "decision_head_parameters_mb": 0.3357,
+    "added_neural_network_weights_mb": 0.0,
+    "int8_standalone_model_mb": 22.05,
+    "standalone_apk_size_mb": 22.88,
+    "apk_budget_limit_mb": 23.0,
+    "apk_budget_status": "PASS"
+  }
+}

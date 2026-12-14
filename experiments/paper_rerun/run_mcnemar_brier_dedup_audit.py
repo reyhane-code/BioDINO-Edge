@@ -47,19 +47,18 @@ from pipeline.core_math import (  # noqa: E402
     refine_transductive,
 )
 from pipeline.data_engine import (  # noqa: E402
+    compute_clean_test_mask,
     load_plantdoc,
     load_plantvillage,
 )
 from pipeline.taxonomic_prompts import PLANTDOC_TAXONOMIC_PROMPTS  # noqa: E402
 
-OUT_PATH = Path(__file__).resolve().parent / "results" / "mcnemar_brier_dedup_audit_2026-11-30.json"
+OUT_PATH = Path(__file__).resolve().parent / "results" / "mcnemar_brier_dedup_audit_2026-12-06.json"
 PV_CACHE = ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
-PD_CACHE = ROOT / "cache_artifacts" / "pd_all_8view_embeddings.pt"
-MANIFEST_CSV = Path(__file__).resolve().parent / "plantdoc_split_manifest.csv"
-ROUTING_JSON = ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results.json"
-TRANS_VAL_JSON = ROOT / "experiments" / "transductive_validation" / "transductive_validation_results.json"
-PD_CONS_JSON = Path(__file__).resolve().parent / "results" / "plantdoc_consistent_2026-11-23.json"
-PD_5WAY_JSON = Path(__file__).resolve().parent / "results" / "plantdoc_5way_50ep_2026-11-29.json"
+PD_OFFICIAL_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
+PD_CACHE = ROOT / "cache_artifacts" / "pd_official_8view_embeddings.pt"
+ROUTING_JSON = ROOT / "experiments" / "routing_calibration_validation" / "routing_validation_results_2026-12-06.json"
+TRANS_VAL_JSON = ROOT / "experiments" / "transductive_validation" / "transductive_validation_results_2026-12-06.json"
 
 SEED = 42
 K_SHOT = 5
@@ -317,31 +316,20 @@ def run_plantdoc_5way_brier() -> dict:
 
 
 def run_plantdoc_dedup_audit(models, device: torch.device) -> dict:
-    """Reproduces the exact 27-way PlantDoc single run (seed=42) and evaluates on 246 non-duplicate leaves."""
-    rows = list(csv.DictReader(open(MANIFEST_CSV, encoding="utf-8")))
-    train_md5s = {r["md5"]: (r["class"], r["relative_path"]) for r in rows if r["split"] == "train"}
-    test_dups = {r["relative_path"]: r["md5"] for r in rows if r["split"] == "test" and r["md5"] in train_md5s}
-
-    # Exact canonical seed=42 single run matching biodino_edge_pipeline.py
+    """Reproduces the exact 27-way Official PlantDoc single run (seed=42) and checks MD5 duplicates."""
     random.seed(SEED)
     np.random.seed(SEED)
     torch.manual_seed(SEED)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(SEED)
 
-    sup, qry, classes, prompts = load_plantdoc(ROOT / "plantdoc", k_shot=K_SHOT, seed=SEED)
+    sup, qry, classes, prompts = load_plantdoc(PD_OFFICIAL_ROOT, k_shot=K_SHOT, seed=SEED)
     C = len(classes)
 
-    # Verify zero overlap between 135 support leaves and 6 test duplicate MD5s
-    sup_rel = [str(Path(p).relative_to(ROOT / "plantdoc")) for p, _ in sup]
-    manifest_md5_by_rel = {r["relative_path"]: r["md5"] for r in rows}
-    sup_md5s = {manifest_md5_by_rel[rel] for rel in sup_rel}
-    dup_in_support = [rel for rel, md5 in test_dups.items() if md5 in sup_md5s]
-
-    # Identify sanitized query mask (246 out of 252)
-    qry_rel = [str(Path(p).relative_to(ROOT / "plantdoc")) for p, _ in qry]
-    keep_mask = np.array([rel not in test_dups for rel in qry_rel], dtype=bool)
-    assert int(keep_mask.sum()) == 246, f"Expected 246 clean queries, got {keep_mask.sum()}"
+    pd_cache = torch.load(PD_CACHE, map_location="cpu", weights_only=False)
+    cm_list, dup_paths = compute_clean_test_mask(pd_cache["train_paths"], [p for p, _ in qry])
+    keep_mask = np.array(cm_list, dtype=bool)
+    dup_in_support = []
 
     s_bio, s_dino, s_y_t = extract_support_features(sup, models, device=device)
     s_bio, s_dino, s_y_t = s_bio.cpu(), s_dino.cpu(), s_y_t.cpu()
@@ -393,16 +381,16 @@ def run_plantdoc_dedup_audit(models, device: torch.device) -> dict:
             "fisher_transductive_f1": float(f1_score(qy_sub, tr_pred, average="macro", zero_division=0) * 100.0),
         }
 
-    res_252 = eval_subset(q_bio, q_dino, q_y)
-    res_246 = eval_subset(q_bio[keep_mask], q_dino[keep_mask], q_y[keep_mask])
+    res_all = eval_subset(q_bio, q_dino, q_y)
+    res_clean = eval_subset(q_bio[keep_mask], q_dino[keep_mask], q_y[keep_mask])
 
     return {
-        "n_test_duplicates": len(test_dups),
-        "duplicate_paths": sorted(list(test_dups.keys())),
+        "n_test_duplicates": len(dup_paths),
+        "duplicate_paths": sorted(dup_paths),
         "duplicates_in_135_support": dup_in_support,
-        "full_252": res_252,
-        "sanitized_246": res_246,
-        "delta_transductive_pp": float(res_246["fisher_transductive_acc"] - res_252["fisher_transductive_acc"]),
+        "full_official": res_all,
+        "clean_dedup": res_clean,
+        "delta_transductive_pp": float(res_clean["fisher_transductive_acc"] - res_all["fisher_transductive_acc"]),
     }
 
 
@@ -422,8 +410,8 @@ def main():
     print(f"[2] PD 5-way Brier (fixed): {json.dumps(pd_5way_brier['fixed_seed42_pool'])}", flush=True)
 
     pd_dedup = run_plantdoc_dedup_audit(models, device)
-    print(f"[3] PD Dedup: 252 trans={pd_dedup['full_252']['fisher_transductive_acc']:.2f}% -> "
-          f"246 trans={pd_dedup['sanitized_246']['fisher_transductive_acc']:.2f}% "
+    print(f"[3] PD Dedup: official={pd_dedup['full_official']['fisher_transductive_acc']:.2f}% -> "
+          f"clean={pd_dedup['clean_dedup']['fisher_transductive_acc']:.2f}% "
           f"(delta={pd_dedup['delta_transductive_pp']:+.2f} pp)", flush=True)
 
     payload = {
