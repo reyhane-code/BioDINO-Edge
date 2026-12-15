@@ -13,6 +13,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -45,7 +46,7 @@ def main():
     joint = np.concatenate([bio, dino], axis=-1)
     class_idx = [np.where(labels == c)[0].tolist() for c in range(C)]
 
-    out = {"date": DATE, "lambda": LAM,
+    out: Dict[str, Any] = {"date": DATE, "lambda": LAM,
            "implementation": "binary-assignment majorise-minimise (Ziko et al. ICML 2020)"}
 
     # ---- 5-way 5-shot ----

@@ -120,9 +120,10 @@ def run_breakthrough_benchmark() -> Dict[str, Any]:
         qdc_opra = l2_normalize(qdc - lam * (qdc @ Vd_1.T @ Vd_1))
         pd_opra = l2_normalize(engine_sota.protos_dino_rect - lam * (engine_sota.protos_dino_rect @ Vd_1.T @ Vd_1))
 
+        w_bio = float(engine_sota.w_bio if engine_sota.w_bio is not None else 0.65)
         sb_sim = qbc_opra @ pb_opra.T
         sd_sim = qdc_opra @ pd_opra.T
-        sims = engine_sota.w_bio * sb_sim + (1.0 - engine_sota.w_bio) * sd_sim + engine_sota.alpha_bilinear * (sb_sim * sd_sim)
+        sims = w_bio * sb_sim + (1.0 - w_bio) * sd_sim + engine_sota.alpha_bilinear * (sb_sim * sd_sim)
         sims = gegenbauer_decrowd_kernel(sims, dim=engine_sota.joint_dim, gamma=engine_sota.gamma_gegenbauer)
         sims_m = sims.copy()
         if engine_sota.penalized_indices:

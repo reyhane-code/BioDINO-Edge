@@ -4,6 +4,7 @@ Systematic test of IDEA-021: Orthogonal Pathogen Residual Adapter (OPRA)
 from __future__ import annotations
 import sys
 from pathlib import Path
+from typing import Optional, Tuple
 import numpy as np
 import torch
 from sklearn.metrics import accuracy_score, f1_score
@@ -69,8 +70,8 @@ def test_opra():
     _, _, Vh_d = np.linalg.svd(H_dino, full_matrices=False)
 
     print("\n--- Testing Global Host Subspace Projection (OPRA) ---")
-    best_top1 = 0
-    best_params = None
+    best_top1 = 0.0
+    best_params: Optional[Tuple[int, float, float, float]] = None
     for k in [1, 2, 3, 5]:
         Vb_k = Vh_b[:k] # [k, 512]
         Vd_k = Vh_d[:k] # [k, 384]
@@ -90,9 +91,10 @@ def test_opra():
                 qdc_res = l2_normalize(qdc - lam_val * (qdc @ Vd_k.T @ Vd_k))
                 pd_res = l2_normalize(sd_protos - lam_val * (sd_protos @ Vd_k.T @ Vd_k))
 
+                w_bio = float(eng.w_bio if eng.w_bio is not None else 0.65)
                 sb_sim = qbc_res @ pb_res.T
                 sd_sim = qdc_res @ pd_res.T
-                sims = eng.w_bio * sb_sim + (1.0 - eng.w_bio) * sd_sim + eng.alpha_bilinear * (sb_sim * sd_sim)
+                sims = w_bio * sb_sim + (1.0 - w_bio) * sd_sim + eng.alpha_bilinear * (sb_sim * sd_sim)
                 sims = gegenbauer_decrowd_kernel(sims, dim=eng.joint_dim, gamma=eng.gamma_gegenbauer)
                 sims_m = sims.copy()
                 if eng.penalized_indices:
@@ -104,7 +106,7 @@ def test_opra():
                 if eng.enable_clutter_suppression and eng.suppressor is not None:
                     p_comb, _ = eng.suppressor.modulate_probabilities(p_comb, pd["qry_bio"], class_names)
                 preds = p_comb.argmax(axis=-1)
-                return accuracy_score(qry_labels, preds) * 100.0, f1_score(qry_labels, preds, average="macro", zero_division=0) * 100.0
+                return float(accuracy_score(qry_labels, preds)) * 100.0, float(f1_score(qry_labels, preds, average="macro", zero_division=0)) * 100.0
 
             acc, f1 = run_eval(lam)
             if acc > best_top1:
@@ -113,6 +115,7 @@ def test_opra():
             if acc >= 65.08:
                 print(f"k={k}, lam={lam:.2f} -> Top-1: {acc:.2f}%, F1: {f1:.2f}%")
 
+    assert best_params is not None
     print(f"\nBest Global OPRA: k={best_params[0]}, lam={best_params[1]} -> Top-1: {best_params[2]:.2f}%, F1: {best_params[3]:.2f}%")
 
     # 2. Test Genus-Specific OPRA (especially Corn: 7, 8, 9 and Tomato: 17-24)
@@ -145,9 +148,10 @@ def test_opra():
         pb[corn_classes] = l2_normalize(pb[corn_classes] - lam * (pb[corn_classes] @ corn_bio_h.T @ corn_bio_h))
         pd_p[corn_classes] = l2_normalize(pd_p[corn_classes] - lam * (pd_p[corn_classes] @ corn_dino_h.T @ corn_dino_h))
 
+        w_bio = float(eng.w_bio if eng.w_bio is not None else 0.65)
         sb_sim = qbc @ pb.T
         sd_sim = qdc @ pd_p.T
-        sims = eng.w_bio * sb_sim + (1.0 - eng.w_bio) * sd_sim + eng.alpha_bilinear * (sb_sim * sd_sim)
+        sims = w_bio * sb_sim + (1.0 - w_bio) * sd_sim + eng.alpha_bilinear * (sb_sim * sd_sim)
         sims = gegenbauer_decrowd_kernel(sims, dim=eng.joint_dim, gamma=eng.gamma_gegenbauer)
         sims_m = sims.copy()
         if eng.penalized_indices:

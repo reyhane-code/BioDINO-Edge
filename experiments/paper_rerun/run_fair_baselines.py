@@ -39,6 +39,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -292,7 +293,7 @@ def main():
                                5, bio, dino, joint, text_protos[sampled]))
     print(f"[R2] 5-way 5-shot x{N_EP_5WAY} in {time.time()-t0:.1f}s", flush=True)
 
-    payload = {
+    payload: Dict[str, Any] = {
         "date": DATE,
         "purpose": "fair baselines: 896-D inductive comparators and transductive FSL methods",
         "source_cache": str(CACHE.relative_to(ROOT)),

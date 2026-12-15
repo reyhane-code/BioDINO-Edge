@@ -33,7 +33,7 @@ def walk(obj, path, out):
             out.append(f"{path} = {obj}")
 
 
-lines = []
+lines: list[str] = []
 for src in SOURCES:
     lines.append("=" * 90)
     lines.append(str(src))

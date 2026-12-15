@@ -23,6 +23,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict, List, cast
 
 import numpy as np
 import torch
@@ -135,7 +136,7 @@ def run_5way(sd, sb, s_y, qd, qb, q_y, text_protos, n_classes):
     si_fixed = np.array(si_fixed)
 
     rng_fixed = random.Random(SEED)
-    rows = []
+    rows: List[Dict[str, Any]] = []
     for _ in range(N_EPISODES):
         sampled = rng_fixed.sample(range(n_classes), N_WAY)
         cmap = {orig: loc for loc, orig in enumerate(sampled)}
@@ -192,7 +193,7 @@ def run_5way(sd, sb, s_y, qd, qb, q_y, text_protos, n_classes):
                      "cascaded": line(casc_prob.argmax(-1).numpy()),
                      "fast_exit_pct": fast_exit_pct})
 
-    out = {}
+    out: Dict[str, Any] = {}
     for stage in ("tier1", "bioclip_only", "fisher", "transductive", "cascaded"):
         accs = np.array([r[stage]["acc"] for r in rows], dtype=np.float64)
         f1s = np.array([r[stage]["f1"] for r in rows], dtype=np.float64)
@@ -231,17 +232,18 @@ def main():
     dino_aug = R.aug_pipeline(dino_cfg["mean"], dino_cfg["std"])
     bio_aug = R.aug_pipeline(*R.norm_stats(bioclip_tf))
 
+    bioclip_model: Any
     bioclip_model, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
     tokenizer = open_clip.get_tokenizer("hf-hub:imageomics/bioclip")
     text_protos = []
     with torch.no_grad():
         for c in classes:
             tok = tokenizer(PROMPTS[c])
-            f = F.normalize(bioclip_model.encode_text(tok), dim=-1)
+            f = F.normalize(cast(Any, bioclip_model).encode_text(tok), dim=-1)
             text_protos.append(F.normalize(f.mean(dim=0), dim=-1))
     text_protos = torch.stack(text_protos)
 
-    payload = {
+    payload: Dict[str, Any] = {
         "date": DATE,
         "dataset": "PlantDoc 5-way 5-shot (working 2,668/252 split via manifest)",
         "protocol": {

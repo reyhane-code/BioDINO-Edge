@@ -224,6 +224,8 @@ def main():
         pj = json.loads(PUBLISHED.read_text())
         published = pj["episodes_30"]["refined"]["cascaded_acc_pct"]["mean"]
 
+    assert A["acc_pct"] is not None and A["fast_exit_pct"] is not None and A["fnr_pct"] is not None and A["latency_ms"] is not None
+    assert B["acc_pct"] is not None and B["fnr_pct"] is not None and B["latency_ms"] is not None
     print("\n[A] published cascade   : acc {:.2f} | fast-exit {:.2f}% | FNR {:.3f}% | {:.2f} ms".format(
         A["acc_pct"]["mean"], A["fast_exit_pct"]["mean"], A["fnr_pct"]["mean"], A["latency_ms"]["mean"]), flush=True)
     print("[B] BioCLIP-on-all      : acc {:.2f} | coverage 100% | FNR {:.3f}% | {:.2f} ms".format(
@@ -233,14 +235,14 @@ def main():
     print("\n[C] gate(C(x)) -> BioCLIP, abstain low-confidence:", flush=True)
     for tau in GATE_GRID:
         m = C[str(tau)]
-        if m["acc_pct"]:
+        if m["acc_pct"] is not None and m["coverage_pct"] is not None and m["fnr_pct"] is not None and m["latency_ms"] is not None:
             print(f"    tau={tau:.2f}: cov {m['coverage_pct']['mean']:6.2f}% | "
                   f"acc {m['acc_pct']['mean']:6.2f}% | FNR {m['fnr_pct']['mean']:.3f}% | "
                   f"{m['latency_ms']['mean']:.2f} ms", flush=True)
     print("\n[D] BioCLIP + abstain on refined confidence:", flush=True)
     for tau in CONF_GRID:
         m = D[str(tau)]
-        if m["acc_pct"]:
+        if m["acc_pct"] is not None and m["coverage_pct"] is not None and m["fnr_pct"] is not None:
             print(f"    tau={tau:.3f}: cov {m['coverage_pct']['mean']:6.2f}% | "
                   f"acc {m['acc_pct']['mean']:6.2f}% | FNR {m['fnr_pct']['mean']:.3f}%", flush=True)
     print(f"\nAURC (gate C(x)) = {np.mean(aurc_gate):.3f}% | AURC (refined conf) = {np.mean(aurc_conf):.3f}%", flush=True)

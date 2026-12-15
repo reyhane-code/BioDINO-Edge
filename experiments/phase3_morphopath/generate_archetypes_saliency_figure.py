@@ -14,6 +14,7 @@ Key Highlights:
 
 import os, sys
 from pathlib import Path
+from typing import Any, Dict, List, cast
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -49,7 +50,7 @@ def generate_clean_figure():
     w_solanoid = clf.coef_[8] - clf.coef_[10] # Potato Early Blight vs Healthy
 
     # 2. Load DINOv2 Small with attention capture hook
-    dino_model = timm.create_model("vit_small_patch14_dinov2", pretrained=True, dynamic_img_size=True).to(device).eval()
+    dino_model: Any = cast(Any, timm.create_model("vit_small_patch14_dinov2", pretrained=True, dynamic_img_size=True).to(device).eval())
     last_block = dino_model.blocks[-1]
     captured_attn = []
 
@@ -74,7 +75,7 @@ def generate_clean_figure():
         T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ])
 
-    archetypes = [
+    archetypes: List[Dict[str, Any]] = [
         {
             "id": r"$\mathbf{A_0}$: Solanoid",
             "clade": "Solanaceae (Tomato, Potato)",
@@ -221,7 +222,8 @@ def generate_clean_figure():
                 spine.set_linewidth(1.3 if r == 0 else 0.7)
 
     # Sleek bottom colorbar placed BELOW badges
-    cbar_ax = fig.add_axes([0.35, 0.020, 0.36, 0.018])
+    cbar_ax = fig.add_axes((0.35, 0.020, 0.36, 0.018))
+    assert im_heat is not None
     cb = fig.colorbar(im_heat, cax=cbar_ax, orientation="horizontal")
     cb.set_label("Normalized Attention / Pathological Saliency Density [0, 1]", fontsize=7.8, fontweight="bold", labelpad=2)
     cb.ax.tick_params(labelsize=6.8)

@@ -14,7 +14,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List, cast
 
 import numpy as np
 import torch
@@ -149,7 +149,7 @@ def run_split_b070_single(
         ("casc_b070_t090_nohf", casc_p),
     ):
         pr = p.argmax(-1)
-        m = eval_metrics(pr, p, qy, h_idx, sp_arr, n_classes)
+        m: Dict[str, Any] = eval_metrics(pr, p, qy, h_idx, sp_arr, n_classes)
         m["healthy_recall"] = healthy_recall(pr, qy, h_idx)
         m["fast_exit_pct"] = float(100.0 * fast.mean()) if name == "casc_b070_t090_nohf" else 0.0
         out[name] = m
@@ -247,8 +247,8 @@ def run_pv_8view_canonical_ep0(pv: Dict) -> Dict:
     p_mc = float(sstats.binomtest(min(n01, n10), disc, 0.5).pvalue) if disc else 1.0
 
     # Per-class report for split_tr_b070 & casc
-    rep_tr = classification_report(qy, pr_tr, target_names=cpv, output_dict=True, zero_division=0)
-    rep_ca = classification_report(qy, pr_ca, target_names=cpv, output_dict=True, zero_division=0)
+    rep_tr = cast(Dict[str, Any], classification_report(qy, pr_tr, target_names=cpv, output_dict=True, zero_division=0))
+    rep_ca = cast(Dict[str, Any], classification_report(qy, pr_ca, target_names=cpv, output_dict=True, zero_division=0))
 
     # Temperature calibration of Split-Fisher Trans (b=0.70) on 50% cal split
     rng_cal = np.random.RandomState(SEED)

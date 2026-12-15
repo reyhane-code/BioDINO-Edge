@@ -121,7 +121,10 @@ def build_or_load_8view_episodes():
         bio_ind_raw = W_LDA * res["bio_ind_prob"] + (1.0 - W_LDA) * res["text_prob"]
         bio_tr_raw = W_LDA * res["bio_tr_prob"] + (1.0 - W_LDA) * res["text_prob"]
         episodes.append(dict(
-            ep=ep, s_bio=sb.numpy(), s_dino=sd.numpy(), s_y=sy,
+            ep=ep,
+            s_bio=sb.numpy() if isinstance(sb, torch.Tensor) else np.asarray(sb),
+            s_dino=sd.numpy() if isinstance(sd, torch.Tensor) else np.asarray(sd),
+            s_y=sy,
             q_bio=qb.numpy(), q_dino=qd.numpy(), q_y=qy,
             text_protos=text_protos, text_prob=res["text_prob"],
             init_pred=res["split_ind_prob"].argmax(axis=-1),

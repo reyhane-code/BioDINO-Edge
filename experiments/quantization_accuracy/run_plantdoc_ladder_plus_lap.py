@@ -14,6 +14,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -69,13 +70,14 @@ def main():
     q_bio = np.stack([np.asarray(bioclip_tf(Image.open(p).convert("RGB")), np.float32) for p, _ in qry])
     q_y = np.array([y for _, y in qry])
 
+    bioclip_model: Any
     bioclip_model, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
     tokenizer = open_clip.get_tokenizer("hf-hub:imageomics/bioclip")
     text_protos = []
     with torch.no_grad():
         for c in classes:
             tok = tokenizer(prompts[c])
-            f = F.normalize(bioclip_model.encode_text(tok), dim=-1)
+            f = F.normalize(cast(Any, bioclip_model).encode_text(tok), dim=-1)
             text_protos.append(F.normalize(f.mean(dim=0), dim=-1))
     text_protos = torch.stack(text_protos)
 

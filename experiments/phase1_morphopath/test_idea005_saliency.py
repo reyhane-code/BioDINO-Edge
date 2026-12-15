@@ -16,6 +16,7 @@ Metrics:
 
 import sys
 from pathlib import Path
+from typing import Any, Dict
 import json
 import time
 import numpy as np
@@ -47,7 +48,7 @@ ARCHETYPE_MAP = {
     'Raspberry_leaf': 3, 'Soyabean_leaf': 3, 'Strawberry_leaf': 3
 }
 
-def extract_features_with_saliency(samples, models, device=DEVICE, is_support=False):
+def extract_features_with_saliency(samples, models, device=DEVICE, is_support=False) -> Dict[str, Any]:
     """
     Extracts multiple DINOv2 pooling variants along with BioCLIP features.
     """
@@ -174,7 +175,7 @@ def evaluate_idea005():
         ("5. CLS + Soft Saliency Fusion", "cls_plus_soft")
     ]
 
-    results = {}
+    results: Dict[str, Dict[str, Any]] = {}
     print("\n" + "=" * 80)
     print("EMPIRICAL COMPARISON OF DINOv2 POOLING SCHEMES")
     print("=" * 80)

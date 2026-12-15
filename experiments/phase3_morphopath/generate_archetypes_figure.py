@@ -14,6 +14,7 @@ Features:
 
 import os, sys
 from pathlib import Path
+from typing import Any, Dict, List, cast
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -48,7 +49,7 @@ def create_flawless_archetypes_figure(output_path="paper_morphopath/figures/fig_
     w_solanoid = clf.coef_[8] - clf.coef_[10] # Potato Early Blight vs Healthy
 
     # 2. Load DINOv2 Small with attention capture hook
-    dino_model = timm.create_model("vit_small_patch14_dinov2", pretrained=True, dynamic_img_size=True).to(device).eval()
+    dino_model: Any = cast(Any, timm.create_model("vit_small_patch14_dinov2", pretrained=True, dynamic_img_size=True).to(device).eval())
     last_block = dino_model.blocks[-1]
     captured_attn = []
 
@@ -73,7 +74,7 @@ def create_flawless_archetypes_figure(output_path="paper_morphopath/figures/fig_
         T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ])
 
-    archetypes = [
+    archetypes: List[Dict[str, Any]] = [
         {
             "name": r"$\mathbf{A_0}$: Solanoid",
             "family": "Solanaceae (Tomato, Potato)",

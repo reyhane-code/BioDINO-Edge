@@ -4,6 +4,7 @@ Experiment script for TASK-OPT-007: Asymmetric Contrastive Symptom Prompts with 
 from __future__ import annotations
 import sys
 from pathlib import Path
+from typing import Any, cast
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
@@ -121,7 +122,7 @@ def encode_negative_prompts(class_names):
     # Generic healthy embedding
     tok_gen = tokenizer(NEGATIVE_SYMPTOM_PROMPTS["generic_healthy"]).to("cuda")
     with torch.no_grad():
-        emb_gen = F.normalize(bioclip_model.encode_text(tok_gen), dim=-1)
+        emb_gen = F.normalize(cast(Any, bioclip_model).encode_text(tok_gen), dim=-1)
         proto_gen = F.normalize(emb_gen.mean(dim=0), dim=-1).cpu().numpy()
         
     # Class-specific negative embeddings
@@ -131,7 +132,7 @@ def encode_negative_prompts(class_names):
             if c in NEGATIVE_SYMPTOM_PROMPTS:
                 prompts = NEGATIVE_SYMPTOM_PROMPTS[c]
                 tok = tokenizer(prompts).to("cuda")
-                emb = F.normalize(bioclip_model.encode_text(tok), dim=-1)
+                emb = F.normalize(cast(Any, bioclip_model).encode_text(tok), dim=-1)
                 proto = F.normalize(emb.mean(dim=0), dim=-1).cpu().numpy()
             else:
                 proto = proto_gen
@@ -170,6 +171,8 @@ def run_benchmark_opt007():
     
     healthy_idx = set(i for i, c in enumerate(class_names) if is_healthy_leaf_name(c))
     diseased_idx = set(range(len(class_names))) - healthy_idx
+    diseased_mask = np.array([y not in healthy_idx for y in qry_labels])
+    healthy_mask = np.array([y in healthy_idx for y in qry_labels])
     q_bio_norm = l2_normalize(qry_bio)
     pos_protos_norm = l2_normalize(micro_protos)
     pos_sim = q_bio_norm @ pos_protos_norm.T # (N, K)
@@ -178,7 +181,8 @@ def run_benchmark_opt007():
     qb, qd = tukey_power_transform(qry_bio), tukey_power_transform(qry_dino)
     qbc, _ = center_and_normalize(qb)
     qdc, _ = center_and_normalize(qd)
-    sims_rect = engine.w_bio * (qbc @ engine.protos_bio_rect.T) + (1.0 - engine.w_bio) * (qdc @ engine.protos_dino_rect.T)
+    w_bio = float(engine.w_bio if engine.w_bio is not None else 0.65)
+    sims_rect = w_bio * (qbc @ engine.protos_bio_rect.T) + (1.0 - w_bio) * (qdc @ engine.protos_dino_rect.T)
     sims_rect_margin = sims_rect.copy()
     if engine.penalized_indices:
         sims_rect_margin[:, engine.penalized_indices] -= engine.margin_penalty
@@ -205,9 +209,7 @@ def run_benchmark_opt007():
         top2_acc = np.mean([qry_labels[i] in top2[i] for i in range(len(qry_labels))]) * 100.0
         acc = accuracy_score(qry_labels, top1) * 100.0
         f1 = f1_score(qry_labels, top1, average="macro", zero_division=0) * 100.0
-        
-        diseased_mask = np.array([y not in healthy_idx for y in qry_labels])
-        healthy_mask = np.array([y in healthy_idx for y in qry_labels])
+
         pred_healthy = np.array([y in healthy_idx for y in top1])
         fnr = float(np.sum(diseased_mask & pred_healthy) / max(1, np.sum(diseased_mask)) * 100.0)
         fpr = float(np.sum(healthy_mask & ~pred_healthy) / max(1, np.sum(healthy_mask)) * 100.0)

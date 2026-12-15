@@ -80,9 +80,10 @@ def test_repulsion():
                 P[7] = l2_normalize(atten_v * v + boost_u * u)
                 P[8] = l2_normalize(atten_v * v - boost_u * u)
 
+            w_bio = float(eng.w_bio if eng.w_bio is not None else 0.65)
             sb_sim = qbc @ new_pb.T
             sd_sim = qdc @ new_pd.T
-            sims = eng.w_bio * sb_sim + (1.0 - eng.w_bio) * sd_sim + eng.alpha_bilinear * (sb_sim * sd_sim)
+            sims = w_bio * sb_sim + (1.0 - w_bio) * sd_sim + eng.alpha_bilinear * (sb_sim * sd_sim)
             sims = gegenbauer_decrowd_kernel(sims, dim=eng.joint_dim, gamma=eng.gamma_gegenbauer)
             sims_m = sims.copy()
             if eng.penalized_indices:

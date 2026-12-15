@@ -12,6 +12,7 @@ Evaluates:
 
 import sys
 from pathlib import Path
+from typing import Any, Dict
 import json
 import numpy as np
 import torch
@@ -103,7 +104,7 @@ def evaluate_idea007():
 
     # 1. Inspect unregularized covariance condition number
     print(f"\n[1] Within-Class Covariance Ill-Conditioning (D={D}):")
-    arch_data = {}
+    arch_data: Dict[int, Dict[str, Any]] = {}
     for a_idx in range(4):
         a_classes = np.where(class_to_arch == a_idx)[0]
         a_sup_mask = (sup_arch == a_idx)

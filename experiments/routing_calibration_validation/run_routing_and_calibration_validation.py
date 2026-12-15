@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
+from PIL import Image
 from scipy.optimize import minimize_scalar
 from sklearn.metrics import accuracy_score, f1_score
 
@@ -416,9 +417,10 @@ def main():
         cascaded_conf=risk_coverage(casc_prob.max(dim=-1).values.numpy(), (casc_pred == q_y)),
     )
     gate_pt = single["routing_refined"]
+    t1_acc_pct = gate_pt["tier1_acc_pct"]
     rc["gate_operating_point"] = dict(
         coverage_pct=gate_pt["fast_exit_pct"],
-        risk_pct=100.0 - gate_pt["tier1_acc_pct"],
+        risk_pct=100.0 - (float(t1_acc_pct) if t1_acc_pct is not None else 0.0),
     )
 
     # ================= Part E: 30-ep tau sweep + independent tuning =======

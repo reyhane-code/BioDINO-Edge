@@ -221,7 +221,7 @@ def run_config_3_flat_no_router(
     top1 = sim_fused.argmax(axis=-1)
     top2_cands = np.argsort(sim_fused, axis=-1)[:, -2:]
 
-    metrics = compute_metrics(qry_labels, top1, top2_cands, class_names)
+    metrics: Dict[str, Any] = compute_metrics(qry_labels, top1, top2_cands, class_names)
     metrics["router_top1_accuracy"] = None
     return metrics
 

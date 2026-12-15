@@ -116,8 +116,12 @@ def main():
                   consensus_aug=_accf1(cons_aug_pred))
 
     cm = confusion_matrix(q_y, tr_pred, labels=list(range(n_classes)))
-    prec, rec, f1, sup = precision_recall_fscore_support(
-        q_y, tr_pred, labels=list(range(n_classes)), zero_division=0)
+    prec, rec, f1, sup = [
+        np.asarray(x)
+        for x in precision_recall_fscore_support(
+            q_y, tr_pred, labels=list(range(n_classes)), zero_division=0
+        )
+    ]
 
     healthy = find_healthy_indices(class_names)
     diseased = ~np.isin(q_y, healthy)

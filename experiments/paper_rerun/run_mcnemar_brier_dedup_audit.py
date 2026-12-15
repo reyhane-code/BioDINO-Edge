@@ -59,6 +59,7 @@ PD_OFFICIAL_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
 PD_CACHE = ROOT / "cache_artifacts" / "pd_official_8view_embeddings.pt"
 ROUTING_JSON = ROOT / "experiments" / "routing_calibration_validation" / "uncertainty_routing_and_calibration.json"
 TRANS_VAL_JSON = ROOT / "experiments" / "transductive_validation" / "plantvillage_transductive_validation.json"
+PD_CONS_JSON = ROOT / "experiments" / "paper_rerun" / "results" / "plantdoc_consistent_2026-11-23.json"
 
 SEED = 42
 K_SHOT = 5

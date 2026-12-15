@@ -12,6 +12,7 @@ Output: experiments/paper_rerun/results/paired_baselines_2026-11-17.json
 
 import json
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 from scipy import stats
@@ -50,7 +51,7 @@ def paired(a, b):
 
 def main():
     data = json.loads(SRC.read_text(encoding="utf-8"))
-    out = {"date": DATE, "source": str(SRC.relative_to(ROOT)), "regimes": {}}
+    out: Dict[str, Any] = {"date": DATE, "source": str(SRC.relative_to(ROOT)), "regimes": {}}
 
     ep11 = data["regime_11class"]["per_episode"]
     ours = accs(ep11, "biodino_transductive")

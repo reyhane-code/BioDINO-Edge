@@ -24,7 +24,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import torch
@@ -171,13 +171,13 @@ def eval_nway_plantdoc(pd_cache: Dict, n_way: int, n_episodes: int = 50) -> Dict
     rng_fixed = random.Random(SEED)
     rng_fresh = random.Random(SEED)
 
-    recs = {"fixed_w1": [], "fixed_w2": [], "fresh_w1": [], "fresh_w2": []}
+    recs: Dict[str, List[Dict[str, Any]]] = {"fixed_w1": [], "fixed_w2": [], "fresh_w1": [], "fresh_w2": []}
     for _ in range(n_episodes):
         sampled = rng_fixed.sample(range(C_total), n_way)
         cmap = {orig: loc for loc, orig in enumerate(sampled)}
         sub_classes = [classes[o] for o in sampled]
         sub_healthy = [i for i, c in enumerate(sub_classes) if c in PD_HEALTHY_NAMES]
-        sub_species = np.array([species_of(c, "plantdoc") for c in sub_classes])
+        sub_species = np.array([species_of(c) for c in sub_classes])
 
         qi = np.concatenate([te_idx_by_c[o] for o in sampled])
         qy = np.array([cmap[v] for v in te_y[qi]], dtype=np.int64)
@@ -223,7 +223,7 @@ def eval_nway_plantdoc(pd_cache: Dict, n_way: int, n_episodes: int = 50) -> Dict
                 include_extras=True,
             ))
 
-    out = {}
+    out: Dict[str, Any] = {}
     for k, ep_list in recs.items():
         fast_exits = np.array([e["cascaded_edge"]["fast_exit_pct"] for e in ep_list], dtype=np.float64)
         summ = summarize_episodes(ep_list)

@@ -4,7 +4,7 @@
 
 **BioDINO-Edge** is a two-tier, gradient-free few-shot plant disease diagnosis architecture built to minimize missed infections (**false-negative rate, FNR**) and mobile inference latency entirely on device. Rather than fine-tuning neural backbones or concatenating embeddings into a single covariance matrix, BioDINO-Edge extracts frozen **DINOv2 Small** (384-D) and **BioCLIP ViT-B** (512-D) embeddings in separate feature spaces, fits per-backbone regularized Fisher Linear Discriminant Analysis (Fisher-LDA) heads via analytical Ledoit--Wolf shrinkage, and fuses them with BioCLIP botanical text priors without backpropagation or cloud offloading.
 
-At inference time, Tier-1 applies a calibrated 384-D DINOv2 Mahalanobis head with Bayesian healthy-class cost weighting ($\beta_h = 0.70$). A dual-metric Shannon confidence gate ($\tau = 0.90$) with a **non-healthy fast-exit filter** resolves clear diseased leaves in **45.95 ms** (21.76 FPS), while forwarding uncertain queries and *every* healthy-flagged leaf to the multimodal Tier-2 path (**128.75 ms**) for deep split-backbone verification and online FIFO transductive recalibration.
+At inference time, Tier-1 applies a calibrated 384-D DINOv2 Mahalanobis head with Bayesian healthy-class cost weighting ($\beta_h = 0.70$). A dual-metric Shannon confidence gate ($\tau = 0.90$) with a **non-healthy fast-exit filter** resolves clear diseased leaves in **43.10 ms** (23.20 FPS), while forwarding uncertain queries and *every* healthy-flagged leaf to the multimodal Tier-2 path (**125.22 ms**) for deep split-backbone verification and online FIFO transductive recalibration.
 
 ---
 
@@ -45,11 +45,11 @@ Headline results use the deployed **8-view support-expanded protocol** ($N = 440
 
 | Metric / Operating Mode | Measured Value | Manuscript Ref. | Notes |
 | :--- | :---: | :---: | :--- |
-| **Cascaded Edge System (8-view, 30 ep)** | **96.72% $\pm$ 0.91%** | Tables 10, 13–14 | **0.65% $\pm$ 0.30% FNR**, **88.13 $\pm$ 2.69 ms** stream mean (**11.35 FPS**) |
+| **Cascaded Edge System (8-view, 30 ep)** | **96.72% $\pm$ 0.91%** | Tables 10, 13–14 | **0.65% $\pm$ 0.30% FNR**, **84.92 $\pm$ 2.67 ms** stream mean (**11.78 FPS**) |
 | **Transductive Split-Fisher (Monolithic Tier-2)** | **96.78% $\pm$ 0.90%** | Tables 7–10, 14 | +0.48 pp over inductive (28/2 wins, $p = 3.16 \times 10^{-8}$, Binomial $p = 8.68 \times 10^{-7}$) |
 | **Inductive Split-Fisher Baseline (8-view)** | 96.30% $\pm$ 1.03% | Tables 7, 9 | **0.68% $\pm$ 0.30% FNR** |
-| **Tier-1 Fast-Exit Path ($\tau = 0.90$, non-healthy exit)** | **99.15% $\pm$ 0.40%** | Table 13 | **49.07% $\pm$ 3.25% coverage**, **0.00% $\pm$ 0.00% FNR**, **45.95 ms** latency |
-| **Tier-2 Escalated Path (remaining queries)** | 94.39% $\pm$ 1.52% | Table 13 | 50.93% $\pm$ 3.25% coverage, 1.82% $\pm$ 0.83% FNR, 128.75 ms latency |
+| **Tier-1 Fast-Exit Path ($\tau = 0.90$, non-healthy exit)** | **99.15% $\pm$ 0.40%** | Table 13 | **49.07% $\pm$ 3.25% coverage**, **0.00% $\pm$ 0.00% FNR**, **43.10 ms** latency |
+| **Tier-2 Escalated Path (remaining queries)** | 94.39% $\pm$ 1.52% | Table 13 | 50.93% $\pm$ 3.25% coverage, 1.82% $\pm$ 0.83% FNR, 125.22 ms latency |
 | **Canonical Single Run / Peak Episode** | 96.69% / **98.47%** | Tables 8, 20 | Macro F1 **0.960**, **0.90% FNR**, **0.054%** cross-species confusion (5/9,330) |
 | **Calibrated Probability / Selective Risk** | **ECE 0.59% / AURC 0.41%** | Table 17 | Held-out split at $T=0.41$ (0.34% full ECE, MCE 11.77%, Brier 0.056) |
 
@@ -84,13 +84,13 @@ Testbed (**Table 2**): Samsung SM-S721B (`r12s`), Exynos 2400e (`s5e9945`), Andr
 
 | Metric | Measured Value | Manuscript Ref. | Operational Context |
 | :--- | :---: | :---: | :--- |
-| **Tier-1 Latency (DINOv2 INT8)** | **45.95 ms** (**21.76 FPS**) | Tables 12–13, 15 | Preprocess 2.05 ms + encoder 43.91 ms + Shannon gate $<0.01$ ms |
-| **Tier-2 Monolithic Latency (BioCLIP + Split Fisher)** | **128.75 ms** | Tables 12–13 | Incremental Tier-2 cost: 82.80 ms |
-| **30-Episode Weighted Mean Stream Latency** | **88.13 $\pm$ 2.69 ms** (**11.35 FPS**) | Table 13 | 31.5% latency reduction vs. monolithic Tier-2 ($49.07\%$ fast exit) |
-| **11-Query Handset Run / $p_{95}$ Tail** | 114.17 ms / **144.10 ms** | Table 12 | Satisfies intermittent scouting budget ($\overline{L}_{\text{inf}} \le 170$ ms) |
-| **Sustained Continuous Throughput (600 s Soak)** | **5.31 FPS** (3,189 queries) | Table 15 | 100%-duty-cycle passive thermal envelope (thermal status $0 \rightarrow 2$) |
-| **Closed-Form Adaptation (Algebra / Extraction)** | **341.32 ms (0.34 s)** / **82.36 s** | Table 16 | Cholesky & covariance algebra **0.34 s** ($N=440$); **$\approx$7.5 s** feature extraction per 5-leaf novel class |
-| **Memory & Storage Footprint** | **489.88 MB PSS** / **107.3 MB** | Section 4.5, Table 15 | Transient init peak 502.58 MB; APK $\approx$22.8 MB (`22.0 MB` Tier-1 + `85.3 MB` Tier-2 ONNX) |
+| **Tier-1 Latency (DINOv2 INT8)** | **43.10 ms** (**23.20 FPS**) | Tables 12–13, 15 | Preprocess 1.88 ms + encoder 41.20 ms + Shannon gate 0.02 ms |
+| **Tier-2 Monolithic Latency (BioCLIP + Split Fisher)** | **125.22 ms** | Tables 12–13 | Incremental Tier-2 cost: 82.12 ms |
+| **30-Episode Weighted Mean Stream Latency** | **84.92 $\pm$ 2.67 ms** (**11.78 FPS**) | Table 13 | 32.2% latency reduction vs. monolithic Tier-2 ($49.07\%$ fast exit) |
+| **11-Query Handset Run / $p_{95}$ Tail** | 125.22 ms / **138.75 ms** | Table 12 | 0.00% handset fast-exit at $\tau=0.90$; intermittent budget $\overline{L}_{\text{inf}} \le 170$ ms |
+| **Sustained Continuous Throughput (600 s Soak)** | **5.48 FPS** (3,290 queries) | Table 15 | 100%-duty-cycle passive thermal envelope (thermal status $0 \rightarrow 1$) |
+| **Closed-Form Adaptation (Algebra / Extraction)** | **137.84 ms (0.14 s)** / **70.69 s** | Table 16 | Split-Fisher algebra **0.14 s** (joint 896-D: 306.18 ms / 0.31 s); **$\approx$6.43 s** feature extraction per 5-leaf novel class |
+| **Memory & Storage Footprint** | **454.53 MB PSS** / **107.3 MB** | Section 4.5, Table 15 | Transient init peak 495.60 MB (308.37 MB after Tier-2 load); APK $\approx$22.8 MB (`22.0 MB` Tier-1 + `85.3 MB` Tier-2 ONNX) |
 | **Quantization Shift (FP32 $\rightarrow$ INT8)** | **$-0.14$ pp** (PV) / **$-0.60$ pp** (PD) | Table 11 | Cascaded accuracy delta under INT8 ONNX binaries |
 
 ---

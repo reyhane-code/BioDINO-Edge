@@ -20,6 +20,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -120,7 +121,7 @@ def main():
     sb27 = tr_bio8[si_fixed].reshape(-1, 512)
     sd27 = tr_dino8[si_fixed].reshape(-1, 384)
     sy27 = np.repeat(tr_y[si_fixed], 8)
-    r27 = eval_pair(sb27, sd27, sy27, te_bio, te_dino, te_y, tp, C, h_idx)
+    r27: Dict[str, Any] = eval_pair(sb27, sd27, sy27, te_bio, te_dino, te_y, tp, C, h_idx)
     r27["n_queries"] = int(len(te_y)); r27["n_classes"] = int(C)
     print(f"[27-way] Lap {r27['laplacianshot']['acc']:.2f} | Split_b070 {r27['split_tr_b070']['acc']:.2f} | "
           f"Casc_b070 {r27['casc_b070_t090_nohf']['acc']:.2f}", flush=True)
@@ -148,7 +149,7 @@ def main():
                                sy_r8, te_bio[qi], te_dino[qi], qy_local, tp[pick], 5, sub_h))
 
     def summarize_5w(recs):
-        out = {m: {k: {"mean": round(float(np.mean([r[m][k] for r in recs])), 2),
+        out: Dict[str, Any] = {m: {k: {"mean": round(float(np.mean([r[m][k] for r in recs])), 2),
                        "std": round(float(np.std([r[m][k] for r in recs], ddof=0)), 2)}
                    for k in ("acc", "f1", "fnr")}
                for m in ("laplacianshot", "split_tr_b070", "casc_b070_t090_nohf")}

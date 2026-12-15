@@ -176,12 +176,12 @@ def compute_fisher_ensemble_probs(
 
 
 def refine_transductive(
-    support_features: np.ndarray,
-    support_labels: np.ndarray,
-    query_features: torch.Tensor,
-    initial_preds: np.ndarray,
-    confidences: torch.Tensor,
-    text_prob: torch.Tensor,
+    support_features: Union[np.ndarray, torch.Tensor],
+    support_labels: Union[np.ndarray, torch.Tensor],
+    query_features: Union[torch.Tensor, np.ndarray],
+    initial_preds: Union[np.ndarray, torch.Tensor],
+    confidences: Union[torch.Tensor, np.ndarray],
+    text_prob: Optional[Union[torch.Tensor, np.ndarray]],
     n_classes: int,
     support_weight: int = 3,
     max_anchors: int = 20,
@@ -216,16 +216,21 @@ def refine_transductive(
         (refined_weights, refined_biases): Refined Fisher LDA weight matrix and bias vector.
     """
     dev = torch.device(device)
-    refinement_features = [support_features] * support_weight
-    refinement_labels = [support_labels] * support_weight
+    sup_np = support_features.detach().cpu().numpy() if isinstance(support_features, torch.Tensor) else np.asarray(support_features)
+    lab_np = support_labels.detach().cpu().numpy() if isinstance(support_labels, torch.Tensor) else np.asarray(support_labels)
+    init_np = initial_preds.detach().cpu().numpy() if isinstance(initial_preds, torch.Tensor) else np.asarray(initial_preds)
+    conf_t = confidences.to(dev) if isinstance(confidences, torch.Tensor) else torch.as_tensor(confidences, dtype=torch.float32, device=dev)
+    q_t = query_features.to(dev) if isinstance(query_features, torch.Tensor) else torch.as_tensor(query_features, dtype=torch.float32, device=dev)
+    refinement_features: List[np.ndarray] = [sup_np] * support_weight
+    refinement_labels: List[np.ndarray] = [lab_np] * support_weight
 
     for c in range(n_classes):
-        class_mask = (initial_preds == c)
+        class_mask = (init_np == c)
         if not np.any(class_mask):
             continue
 
         class_query_indices = np.where(class_mask)[0]
-        class_confidences = confidences[class_query_indices]
+        class_confidences = conf_t[class_query_indices]
 
         # Strict threshold check: discard candidates if none pass threshold
         if conf_threshold is not None:
@@ -241,11 +246,11 @@ def refine_transductive(
         if k_anchors > 0:
             top_indices = torch.topk(class_confidences, k_anchors).indices
             best_indices = class_query_indices[top_indices.cpu().numpy()]
-            selected_query_feats = query_features[best_indices]
+            selected_query_feats = q_t[best_indices]
             refinement_features.append(
-                selected_query_feats.cpu().numpy()
+                selected_query_feats.detach().cpu().numpy()
                 if isinstance(selected_query_feats, torch.Tensor)
-                else selected_query_feats
+                else np.asarray(selected_query_feats)
             )
             refinement_labels.append(np.full(k_anchors, c))
 
@@ -257,11 +262,16 @@ def refine_transductive(
     refined_weights, refined_biases, _ = fit_fisher_lda(concat_features, concat_labels, device=dev)
 
     # Compute refined ensemble probabilities via centralized helper
+    txt_p_t = (
+        text_prob.to(dev)
+        if isinstance(text_prob, torch.Tensor)
+        else (torch.as_tensor(text_prob, dtype=torch.float32, device=dev) if text_prob is not None else None)
+    )
     refined_prob, _, _ = compute_fisher_ensemble_probs(
         fisher_weights=refined_weights,
         fisher_biases=refined_biases,
-        joint_features=query_features,
-        text_prob=text_prob,
+        joint_features=q_t,
+        text_prob=txt_p_t,
         w_lda=w_lda,
         device=dev,
     )
@@ -400,12 +410,53 @@ def fit_mahalanobis(
     )
 
 
+@overload
+def score_mahalanobis(
+    model: MahalanobisModel,
+    features: np.ndarray,
+    logit_scale: float = 1.0,
+    return_details: Literal[False] = False,
+) -> np.ndarray:
+    ...
+
+
+@overload
+def score_mahalanobis(
+    model: MahalanobisModel,
+    features: np.ndarray,
+    logit_scale: float = 1.0,
+    *,
+    return_details: Literal[True],
+) -> Tuple[np.ndarray, np.ndarray]:
+    ...
+
+
+@overload
+def score_mahalanobis(
+    model: MahalanobisModel,
+    features: np.ndarray,
+    logit_scale: float,
+    return_details: Literal[True],
+) -> Tuple[np.ndarray, np.ndarray]:
+    ...
+
+
+@overload
 def score_mahalanobis(
     model: MahalanobisModel,
     features: np.ndarray,
     logit_scale: float = 1.0,
     return_details: bool = False,
 ) -> Union[np.ndarray, Tuple[np.ndarray, np.ndarray]]:
+    ...
+
+
+def score_mahalanobis(
+    model: MahalanobisModel,
+    features: np.ndarray,
+    logit_scale: float = 1.0,
+    return_details: bool = False,
+) -> Union[np.ndarray, Tuple[np.ndarray, torch.Tensor], Tuple[np.ndarray, np.ndarray]]:
     """Score queries with the precomputed Mahalanobis logits.
 
     The raw logits are -0.5 * d_c(z) + log pi_c. The shared z^T Sigma^{-1} z

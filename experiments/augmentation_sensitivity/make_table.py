@@ -7,6 +7,7 @@ Run after the sweep completes:
 """
 import json
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 
@@ -18,7 +19,7 @@ N_TYPE = DATA["protocol"]["type_episodes"]
 
 def agg(records):
     keys = ["lw_alpha", "cov_cond", "ind_acc_pct", "tr_acc_pct", "ind_f1_pct", "tr_f1_pct"]
-    out = {"n": len(records)}
+    out: Dict[str, Any] = {"n": len(records)}
     for k in keys:
         v = np.asarray([r[k] for r in records], dtype=np.float64)
         out[k + "_mean"] = float(v.mean())

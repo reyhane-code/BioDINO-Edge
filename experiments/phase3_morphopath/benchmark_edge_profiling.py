@@ -28,7 +28,7 @@ import time
 import tracemalloc
 import warnings
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, cast
 
 import numpy as np
 import psutil
@@ -197,7 +197,7 @@ def run_edge_profiling() -> Dict[str, Any]:
     print("\n" + "-" * 70)
     print("[*] Loading BioCLIP ViT-B/16 and applying INT8 Dynamic Quantization (qint8)...")
     bioclip_model, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
-    bioclip_visual = getattr(bioclip_model, "visual", bioclip_model).cpu().eval()
+    bioclip_visual = cast(Any, getattr(bioclip_model, "visual", bioclip_model)).cpu().eval()
 
     if quant_fn is not None:
         bioclip_int8 = quant_fn(copy.deepcopy(bioclip_visual), {nn.Linear}, dtype=torch.qint8)

@@ -24,6 +24,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -157,7 +158,7 @@ def main():
     print(f"[*] device={device}", flush=True)
     models = load_backbones(device)
     ex = Extractor(models, device)
-    out = {"date": DATE, "protocol": {
+    out: Dict[str, Any] = {"date": DATE, "protocol": {
         "episodes_11class": 30, "episodes_5way": 50, "n_views": N_VIEWS, "seed": SEED,
         "scale": 20.0, "w_lda": 0.75, "tau": 0.35,
         "transductive": {"support_weight": 3, "max_anchors": 20, "conf_threshold": 0.70},
@@ -234,8 +235,9 @@ def main():
     res = score(sb, sd, psy, pqb, pqd, pn, ptext, support_weight=1, max_anchors=2,
                 conf_threshold=None)
     pqy_np = np.array(pqy)
-    out["plantdoc"] = {"27way_" + k: m(v, pqy_np) for k, v in res.items()
+    pd_res: Dict[str, Any] = {"27way_" + k: m(v, pqy_np) for k, v in res.items()
                        if k != "fast_exit_pct"}
+    out["plantdoc"] = pd_res
     print(f"[PD] 27way " + "  ".join(
         f"{k}={out['plantdoc']['27way_'+k]['acc']:.2f}"
         for k in ("text_only", "dino_only", "bio_only", "static_blend",

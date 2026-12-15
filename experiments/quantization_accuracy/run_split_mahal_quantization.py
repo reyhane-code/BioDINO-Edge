@@ -18,6 +18,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import open_clip
@@ -59,12 +60,13 @@ CONFIGS = (
 
 
 def build_text_protos(classes, prompts):
+    model: Any
     model, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
     tok_fn = open_clip.get_tokenizer("hf-hub:imageomics/bioclip")
     out = []
     with torch.no_grad():
         for c in classes:
-            f = F.normalize(model.encode_text(tok_fn(prompts[c])), dim=-1)
+            f = F.normalize(cast(Any, model).encode_text(tok_fn(prompts[c])), dim=-1)
             out.append(F.normalize(f.mean(dim=0), dim=-1))
     return torch.stack(out)
 

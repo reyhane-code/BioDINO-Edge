@@ -12,6 +12,7 @@ Evaluates:
 
 import sys
 from pathlib import Path
+from typing import Any, Dict, Optional
 import json
 import time
 import numpy as np
@@ -51,7 +52,7 @@ def run_transductive_lda(
     X_sup: np.ndarray,
     y_sup: np.ndarray,
     X_qry: np.ndarray,
-    conf_thresh: float = 0.6,
+    conf_thresh: Optional[float] = 0.6,
     support_weight: int = 3,
     max_anchors: int = 15,
     shrinkage: float = 0.6
@@ -174,7 +175,7 @@ def evaluate_idea006():
     pred_arch_router = (qry_dino_norm @ arch_protos_dino.T).argmax(axis=-1)
 
     # Prepare per-archetype data
-    arch_data = {}
+    arch_data: Dict[int, Dict[str, Any]] = {}
     for a_idx in range(4):
         a_classes = np.where(class_to_arch == a_idx)[0]
         a_sup_mask = (sup_arch == a_idx)

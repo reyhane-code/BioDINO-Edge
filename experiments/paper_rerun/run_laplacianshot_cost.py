@@ -22,6 +22,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -92,7 +93,7 @@ def main():
     d = joint.shape[1]
     print(f"[*] d={d}", flush=True)
 
-    out = {"date": DATE,
+    out: Dict[str, Any] = {"date": DATE,
            "note": "desktop CPU timings, indicative only; NOT device numbers",
            "processor": "see platform.uname", "regimes": []}
 

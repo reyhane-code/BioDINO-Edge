@@ -163,7 +163,7 @@ def evaluate_baseline_2_rigid_13species(
     router_top1_acc = float(np.mean(top1_species_pred == qry_species_true) * 100.0)
 
     # 2. Fit intra-species classifiers
-    species_clfs = {}
+    species_clfs: Dict[int, Tuple[Any, np.ndarray]] = {}
     for s_idx in range(len(unique_species)):
         s_classes = np.where(class_to_species == s_idx)[0]
         s_mask = (sup_species == s_idx)

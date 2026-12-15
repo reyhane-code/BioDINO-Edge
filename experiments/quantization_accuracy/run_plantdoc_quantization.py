@@ -5,6 +5,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict, cast
 
 import numpy as np
 import torch
@@ -66,17 +67,18 @@ if __name__ == "__main__":
     q_y = np.array([y for _, y in qry])
     print(f"[PD] support views={s_dino.shape[0]} query={q_dino.shape[0]}")
 
+    bioclip_model: Any
     bioclip_model, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
     tokenizer = open_clip.get_tokenizer("hf-hub:imageomics/bioclip")
     text_protos = []
     with torch.no_grad():
         for c in classes:
             tok = tokenizer(PROMPTS[c])
-            f = F.normalize(bioclip_model.encode_text(tok), dim=-1)
+            f = F.normalize(cast(Any, bioclip_model).encode_text(tok), dim=-1)
             text_protos.append(F.normalize(f.mean(dim=0), dim=-1))
     text_protos = torch.stack(text_protos)
 
-    out = {"date": DATE, "protocol": {"k_shot": 5, "n_views": R.N_VIEWS, "seed": 42,
+    out: Dict[str, Any] = {"date": DATE, "protocol": {"k_shot": 5, "n_views": R.N_VIEWS, "seed": 42,
                                        "scale": R.SCALE, "w_lda": R.W_LDA, "tau": R.TAU,
                                        "providers": "CPUExecutionProvider"}, "plantdoc": {}}
 

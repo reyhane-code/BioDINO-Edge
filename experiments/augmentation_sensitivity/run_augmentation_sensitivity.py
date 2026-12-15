@@ -47,6 +47,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -187,7 +188,7 @@ def aggregate(records):
         "tr_acc_pct", "tr_f1_pct", "tr_fnr_pct",
         "casc_acc_pct", "casc_f1_pct", "casc_fnr_pct", "fast_exit_pct",
     ]
-    out = {"n_episodes": len(records)}
+    out: Dict[str, Any] = {"n_episodes": len(records)}
     for k in keys:
         vals = np.asarray([r[k] for r in records], dtype=np.float64)
         out[k + "_mean"] = float(vals.mean())
@@ -225,6 +226,10 @@ def main():
     models = load_backbones(device)
     print(f"[*] Backbones ready on {device} ({time.time() - t_start:.1f}s)", flush=True)
 
+    if args.episodes <= 0:
+        raise ValueError("--episodes must be positive")
+    out_path = Path(args.out)
+    partial: Dict[str, Any] = {}
     conditions = {}   # name -> list of per-episode records
     ep_meta = []      # per-episode diagnostics (canonical-view fidelity, timings)
 
@@ -297,7 +302,6 @@ def main():
             conditions={k: dict(per_episode=v, aggregate=aggregate(v)) for k, v in conditions.items()},
             episode_meta=ep_meta,
         )
-        out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(partial, indent=2), encoding="utf-8")
 

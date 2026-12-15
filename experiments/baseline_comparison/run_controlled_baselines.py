@@ -55,7 +55,9 @@ from PIL import Image  # noqa: E402
 from pipeline.biodino_edge_pipeline import load_backbones  # noqa: E402
 from pipeline.data_engine import build_augmentation_pipeline, extract_norm_stats  # noqa: E402
 from pipeline.core_math import (  # noqa: E402
-    S_CAL_DEFAULT, S_SPLIT_DEFAULT, apply_healthy_cost, cascade_route, fit_split_mahalanobis,
+    S_CAL_DEFAULT, S_SPLIT_DEFAULT, apply_healthy_cost, cascade_route,
+    compute_fisher_ensemble_probs, fit_fisher_lda, fit_split_mahalanobis,
+    refine_transductive,
 )
 from run_laplacianshot_faithful import laplacianshot  # noqa: E402
 
@@ -126,7 +128,7 @@ def fit_fisher_robust(X, y):
     ridge = max(float(np.trace(S)) / p, float(np.var(X, axis=0).mean()), 1e-6)
     Sigma = S + ridge * np.eye(p)
     L = la.cholesky(Sigma, lower=True)
-    SiM = la.cho_solve((L, True), means.T)
+    SiM = np.asarray(la.cho_solve((L, True), means.T), dtype=np.float64)
     prior = np.array([(y == c).mean() for c in classes])
     b = -0.5 * np.einsum("cd,dc->c", means, SiM) + np.log(prior + 1e-12)
     return torch.tensor(SiM.T, dtype=torch.float32), torch.tensor(b, dtype=torch.float32)

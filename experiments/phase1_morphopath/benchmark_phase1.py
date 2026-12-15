@@ -9,6 +9,7 @@ Tests:
 
 import sys
 from pathlib import Path
+from typing import Any, Dict
 
 PROJECT_ROOT = Path("E:/work/research-few-shot")
 if str(PROJECT_ROOT) not in sys.path:
@@ -76,7 +77,7 @@ def main():
     print(f"[Baseline 13-Species Router] Top-1 Acc: {acc_spec_top1:.2f}% | Top-2 Acc: {acc_spec_top2:.2f}%")
 
     # Fit 13-species local classifiers
-    species_classifiers = {}
+    species_classifiers: Dict[int, Any] = {}
     for s_idx in range(len(unique_species)):
         s_classes = np.where(class_to_species == s_idx)[0]
         s_sup_mask = (sup_species == s_idx)

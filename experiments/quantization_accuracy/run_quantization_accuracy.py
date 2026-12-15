@@ -19,6 +19,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Callable, Dict, Tuple, cast
 
 import numpy as np
 import onnxruntime as ort
@@ -65,13 +66,13 @@ def build_sessions(precision: str):
     return t1, t2
 
 
-def build_transforms():
+def build_transforms() -> Tuple[Callable[..., Any], Callable[..., Any], Dict[str, Any]]:
     dino_model = timm.create_model("vit_small_patch14_dinov2", pretrained=False, dynamic_img_size=True)
-    cfg = resolve_model_data_config(dino_model)
+    cfg = cast(Dict[str, Any], resolve_model_data_config(dino_model))
     cfg["input_size"] = (3, 224, 224)
-    dino_tf = create_transform(**cfg, is_training=False)
+    dino_tf = cast(Callable[..., Any], create_transform(**cfg, is_training=False))
     _, _, bioclip_tf = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
-    return dino_tf, bioclip_tf, cfg
+    return dino_tf, cast(Callable[..., Any], bioclip_tf), cfg
 
 
 def aug_pipeline(mean, std):
@@ -120,7 +121,7 @@ def collect(paths, dino_tf, bioclip_tf, views_fn, seed):
 
 def main():
     t_start = time.time()
-    result = {"date": DATE, "protocol": {
+    result: Dict[str, Any] = {"date": DATE, "protocol": {
         "k_shot": 5, "n_views": N_VIEWS, "seed": 42, "scale": SCALE,
         "w_lda": W_LDA, "tau": TAU, "providers": "CPUExecutionProvider",
         "intra_op_threads": 4, "inter_op_threads": 2}}
@@ -156,6 +157,7 @@ def main():
     print(f"[PV] support views={s_dino.shape[0]} query={q_dino.shape[0]}")
 
     # text prototypes (BioCLIP text encoder, precision independent)
+    bioclip_model: Any
     bioclip_model, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
     tokenizer = open_clip.get_tokenizer("hf-hub:imageomics/bioclip")
     from pipeline.taxonomic_prompts import PLANTVILLAGE_TAXONOMIC_PROMPTS as PV_PROMPTS
@@ -163,11 +165,11 @@ def main():
     with torch.no_grad():
         for c in classes:
             tok = tokenizer(PV_PROMPTS[c])
-            feats = F.normalize(bioclip_model.encode_text(tok), dim=-1)
+            feats = F.normalize(cast(Any, bioclip_model).encode_text(tok), dim=-1)
             text_protos.append(F.normalize(feats.mean(dim=0), dim=-1))
     text_protos = torch.stack(text_protos)
 
-    pv = {}
+    pv: Dict[str, Any] = {}
     for precision in ("fp32", "int8"):
         t1, t2 = build_sessions(precision)
         t0 = time.time()

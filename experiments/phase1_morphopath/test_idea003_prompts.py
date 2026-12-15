@@ -6,6 +6,7 @@ Compares standard generic taxonomic prompts vs pathological micro-symptom descri
 
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 PROJECT_ROOT = Path("E:/work/research-few-shot")
 if str(PROJECT_ROOT) not in sys.path:
@@ -178,7 +179,7 @@ def main():
     with torch.no_grad():
         for c in class_names:
             tok = tokenizer(MICRO_SYMPTOM_PROMPTS[c]).to("cuda")
-            tf = F.normalize(bioclip_model.encode_text(tok), dim=-1)
+            tf = F.normalize(cast(Any, bioclip_model).encode_text(tok), dim=-1)
             micro_prototypes.append(F.normalize(tf.mean(dim=0), dim=-1).cpu())
     micro_prototypes = torch.stack(micro_prototypes)
 

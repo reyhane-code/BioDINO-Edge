@@ -400,6 +400,7 @@ def run_phase2_synthesis():
     f1_c4_bal = float(f1_score(qry_labels, preds_c4_bal, average="macro", zero_division=0) * 100.0)
 
     # Peak configuration
+    assert best_c4_config is not None
     tau_pk, wv_pk, preds_c4_pk, top2_c4_pk, acc_c4_pk, top2_c4_pk, f1_c4_pk = best_c4_config
     fnr_c4, fpr_c4 = compute_fnr_fpr(qry_labels, preds_c4_pk, healthy_indices)
     per_arch_c4 = compute_per_archetype_metrics(qry_labels, np.array(preds_c4_pk), qry_arch_true)

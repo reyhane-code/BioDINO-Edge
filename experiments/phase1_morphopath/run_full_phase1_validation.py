@@ -13,6 +13,7 @@ Evaluates:
 
 import sys
 from pathlib import Path
+from typing import Any, Dict
 import json
 import time
 
@@ -99,7 +100,7 @@ def run_evaluation():
     acc_spec_top2 = float(np.mean([qry_species_true[i] in top2_spec[i] for i in range(n_queries)]) * 100.0)
 
     # 13 species local classifiers
-    species_classifiers = {}
+    species_classifiers: Dict[int, Any] = {}
     for s_idx in range(len(unique_species)):
         s_classes = np.where(class_to_species == s_idx)[0]
         s_sup_mask = (sup_species == s_idx)

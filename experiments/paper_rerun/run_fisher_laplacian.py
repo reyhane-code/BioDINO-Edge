@@ -23,6 +23,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -152,7 +153,7 @@ def main():
             r[m] = dict(acc_mean=float(a.mean()), acc_std=float(a.std(ddof=1)))
         return r
 
-    payload = {"date": DATE,
+    payload: Dict[str, Any] = {"date": DATE,
                "protocol": {"seed": SEED, "k_shot": K_SHOT, "alpha": ALPHA,
                             "knn": KNN, "iters": ITERS,
                             "note": "affinity over pooled support+query; Fisher variant "

@@ -19,7 +19,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import numpy as np
 import onnxruntime as ort
@@ -34,8 +34,7 @@ for p in (str(ROOT), str(ROOT / "pipeline"), str(ROOT / "experiments" / "quantiz
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from pipeline.biodino_hierarchical_pipeline import evaluate_hierarchical_moe  # noqa: E402
-from pipeline.biodino_edge_pipeline import EdgeConfig  # noqa: E402
+from pipeline.biodino_hierarchical_pipeline import EdgeConfig, evaluate_hierarchical_moe  # noqa: E402
 from pipeline.core_math import (  # noqa: E402
     S_CAL_DEFAULT,
     S_SPLIT_DEFAULT,
@@ -55,6 +54,7 @@ import open_clip  # noqa: E402
 import run_quantization_accuracy as R  # noqa: E402
 
 OUT_PATH = Path(__file__).resolve().parent / "results" / "plantdoc_27way_30seed_cropguided_dedup.json"
+MANIFEST_CSV = ROOT / "experiments" / "paper_rerun" / "plantdoc_split_manifest.csv"
 PD_OFFICIAL_ROOT = ROOT / "plantdoc_extracted" / "PlantDoc-Dataset-master"
 PD_CACHE = ROOT / "cache_artifacts" / "pd_official_8view_embeddings.pt"
 PV_CACHE = ROOT / "cache_artifacts" / "pv_novel_embeddings.pt"
@@ -203,7 +203,7 @@ def run_30seed_27way() -> Dict:
     fast_exits = []
     hier_crop_guided, hier_hard_top1, hier_router_top1 = [], [], []
     cov_grid = [0.20, 0.40, 0.60, 0.80, 1.00]
-    eq_cov_records = {"gate_matched": [], **{str(c): {"static_blend": [], "split_tr_b070": [], "casc_b070_t090_nohf": []} for c in cov_grid}}
+    eq_cov_records: Dict[str, Any] = {"gate_matched": [], **{str(c): {"static_blend": [], "split_tr_b070": [], "casc_b070_t090_nohf": []} for c in cov_grid}}
 
     for ep in range(N_SEEDS):
         rng = random.Random(SEED + ep * 17)
@@ -284,7 +284,7 @@ def run_30seed_27way() -> Dict:
             eq_cov_records[str(cov)]["casc_b070_t090_nohf"].append(selective_at_coverage(ca_mp, casc_pred, te_y, healthy_idx, cov)["acc"])
 
         # Hierarchical MoE / Crop-Guided across 30 seeds
-        h_res = evaluate_hierarchical_moe(sj, sy_np, te_joint_np, te_y.tolist(), classes, cfg, device="cpu")
+        h_res = evaluate_hierarchical_moe(sj, sy_np, te_joint_np, te_y.tolist(), classes, cfg, device=torch.device("cpu"))
         hier_crop_guided.append(h_res["crop_guided"]["accuracy"])
         hier_hard_top1.append(h_res["hard_router_top1"]["accuracy"])
         hier_router_top1.append(h_res["router_accuracy"]["top1"])
@@ -449,12 +449,13 @@ def run_int8_8view_cropguided() -> Dict:
     q_bio = np.stack([np.asarray(bioclip_tf(Image.open(p).convert("RGB")), np.float32) for p, _ in qry])
     q_y = np.array([y for _, y in qry])
 
+    bioclip_model: Any
     bioclip_model, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
     tokenizer = open_clip.get_tokenizer("hf-hub:imageomics/bioclip")
     text_protos = []
     with torch.no_grad():
         for c in classes:
-            f = F.normalize(bioclip_model.encode_text(tokenizer(prompts[c])), dim=-1)
+            f = F.normalize(cast(Any, bioclip_model).encode_text(tokenizer(prompts[c])), dim=-1)
             text_protos.append(F.normalize(f.mean(dim=0), dim=-1))
     text_protos = torch.stack(text_protos)
 
@@ -476,7 +477,7 @@ def run_int8_8view_cropguided() -> Dict:
 
     # Hierarchical MoE on INT8/8-view
     cfg = EdgeConfig(seed=SEED, k_shot=K_SHOT)
-    hier_res = evaluate_hierarchical_moe(sj, s_y, qj, q_y.tolist(), classes, cfg, device="cpu")
+    hier_res = evaluate_hierarchical_moe(sj, s_y, qj, q_y.tolist(), classes, cfg, device=torch.device("cpu"))
 
     # Also record standard INT8 27-way flat methods on the exact same features
     dp = compute_class_prototypes(torch.tensor(sd), torch.tensor(s_y), C)

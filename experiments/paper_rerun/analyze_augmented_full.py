@@ -14,8 +14,9 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+from typing import Any, Dict, cast
 
-sys.stdout.reconfigure(encoding="utf-8")
+cast(Any, sys.stdout).reconfigure(encoding="utf-8")
 
 import numpy as np
 import torch
@@ -190,7 +191,7 @@ def main():
     components = ["tier1", "dino_only", "bio_only", "text_only", "static_blend",
                   "fisher896_ind", "fisher896_tr", "fisher512_ind", "fisher512_tr",
                   "fisher384_ind", "fisher384_tr", "cascaded_ind", "cascaded_tr"]
-    summary = {}
+    summary: Dict[str, Any] = {}
     for comp in components:
         summary[comp] = {
             "acc": summarize([acc(e[PRED_KEYS[comp]], e["query_y"]) for e in eps]),
@@ -227,7 +228,7 @@ def main():
             "acc": acc(e0[PRED_KEYS[comp]], e0["query_y"]),
             "f1": f1(e0[PRED_KEYS[comp]], e0["query_y"]),
         }
-    ablation_30ep = {comp: {"acc": summary[comp]["acc"], "f1": summary[comp]["f1"]}
+    ablation_30ep: Dict[str, Any] = {comp: {"acc": summary[comp]["acc"], "f1": summary[comp]["f1"]}
                      for comp in components}
     peak_comp = max(components, key=lambda c: max(acc(e[PRED_KEYS[c]], e["query_y"]) for e in eps))
     ablation_30ep["peak_episode"] = {
@@ -398,8 +399,12 @@ def main():
     # ------------------------------------------------------------------
     # 8. Per-class metrics and confusion matrix (canonical 8-view)
     # ------------------------------------------------------------------
-    p, r, f, s = precision_recall_fscore_support(y, tr_pred, labels=list(range(N_CLASSES)),
-                                                zero_division=0)
+    p, r, f, s = [
+        np.asarray(x)
+        for x in precision_recall_fscore_support(
+            y, tr_pred, labels=list(range(N_CLASSES)), zero_division=0
+        )
+    ]
     cm = confusion_matrix(y, tr_pred, labels=list(range(N_CLASSES)))
     species = np.array([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2])
     cross_species = float(np.mean(species[tr_pred] != species[y]) * 100)

@@ -12,6 +12,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -58,12 +59,13 @@ def main():
     q_bio = np.stack([np.asarray(bioclip_tf(Image.open(p).convert("RGB")), np.float32) for p, _ in qry])
     q_y = np.array([y for _, y in qry])
 
+    m: Any
     m, _, _ = open_clip.create_model_and_transforms("hf-hub:imageomics/bioclip")
     tok = open_clip.get_tokenizer("hf-hub:imageomics/bioclip")
     tps = []
     with torch.no_grad():
         for c in classes:
-            f = F.normalize(m.encode_text(tok(prompts[c])), dim=-1)
+            f = F.normalize(cast(Any, m).encode_text(tok(prompts[c])), dim=-1)
             tps.append(F.normalize(f.mean(0), dim=-1))
     tps = torch.stack(tps)
 

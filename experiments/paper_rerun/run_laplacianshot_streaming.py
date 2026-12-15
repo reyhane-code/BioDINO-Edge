@@ -26,6 +26,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -113,7 +114,7 @@ def main():
         print(f"  {k:16s} {summary[k]['mean']:6.2f} +/- {summary[k]['std']:5.2f}", flush=True)
 
     ours = np.array(acc["ours"])
-    payload = {"date": DATE, "lambda": LAM, "episodes": N_EP,
+    payload: Dict[str, Any] = {"date": DATE, "lambda": LAM, "episodes": N_EP,
                "queries_per_episode": STOP_AT,
                "implementation": "binary-assignment majorise-minimise (Ziko et al. 2020)",
                "summary": summary, "comparisons": {}}

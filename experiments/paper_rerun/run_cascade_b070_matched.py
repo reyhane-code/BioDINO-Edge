@@ -22,7 +22,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -220,7 +220,7 @@ def eval_episode(
     out = {}
     for name, (pb, fe, lat) in configs.items():
         pr = pb.argmax(axis=-1)
-        m = eval_metrics(pr, pb, q_y, healthy_idx, species_arr, n_classes)
+        m: Dict[str, Any] = eval_metrics(pr, pb, q_y, healthy_idx, species_arr, n_classes)
         m["healthy_recall"] = float(100.0 * np.mean(np.isin(pr[h_mask], healthy_idx))) if h_mask.any() else None
         m["fast_exit_pct"] = fe
         m["latency_ms"] = lat

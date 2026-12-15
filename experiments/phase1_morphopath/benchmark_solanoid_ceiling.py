@@ -14,6 +14,7 @@ accuracy ceiling on PlantDoc (27 classes, 252 queries, 5-shot support, seed 42):
 
 import sys
 from pathlib import Path
+from typing import Any, Dict
 import json
 import time
 import numpy as np
@@ -83,7 +84,7 @@ def compute_fnr_fpr(y_true, y_pred, healthy_indices):
     return fnr, fpr
 
 
-def compute_metrics(y_true, y_pred, top2_flags, qry_arch, healthy_indices):
+def compute_metrics(y_true, y_pred, top2_flags, qry_arch, healthy_indices) -> Dict[str, Any]:
     n_total = len(y_true)
     top1 = float(accuracy_score(y_true, y_pred) * 100.0)
     top2 = float(np.mean(top2_flags) * 100.0)

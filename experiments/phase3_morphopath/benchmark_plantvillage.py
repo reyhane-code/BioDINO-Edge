@@ -150,8 +150,8 @@ class FastPairDataset(Dataset):
     def __len__(self) -> int:
         return len(self.samples)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, int]:
-        path, label = self.samples[idx]
+    def __getitem__(self, index: int) -> Tuple[torch.Tensor, torch.Tensor, int]:
+        path, label = self.samples[index]
         img = Image.open(path).convert("RGB")
         return self.bio_tf(img), self.dino_tf(img), label
 
@@ -206,7 +206,7 @@ def extract_or_load_pool(pool_size_per_class: int = 60, seed: int = 42) -> Dict[
     all_labels = torch.cat(label_list, dim=0).long()
 
     # Text Prototypes
-    from experiments.phase3_morphopath.benchmark_plantvillage import PLANTVILLAGE_38_PROMPTS
+    from pipeline.taxonomic_prompts import PLANTVILLAGE_TAXONOMIC_PROMPTS as PLANTVILLAGE_38_PROMPTS
     text_prototypes = []
     with torch.no_grad():
         for c_name in class_names:
@@ -499,6 +499,7 @@ def run_comprehensive_plantvillage_benchmark(
         for m in models
     }
     episodes_raw: List[Dict[str, Any]] = []
+    engine_38: Optional[MorphoPathEngine] = None
 
     print(f"\n[*] Launching {n_episodes} Monte Carlo few-shot episodes (k={k_shot}, {n_queries_per_class} queries/class)...")
     print("-" * 85)
@@ -641,6 +642,7 @@ def run_comprehensive_plantvillage_benchmark(
     }
 
     # Profile Latency
+    assert engine_38 is not None, "n_episodes must be >= 1"
     latency_profile = profile_cpu_latency(engine_38, joint_feats)
     dinov2_int8_ms = 40.68
     bioclip_int8_ms = 71.02

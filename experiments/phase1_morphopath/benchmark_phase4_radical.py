@@ -92,7 +92,8 @@ def run_comprehensive_radical_benchmark() -> Dict[str, Any]:
             qdc, _ = center_and_normalize(qd)
             sb_sim = qbc @ engine.protos_bio_rect.T
             sd_sim = qdc @ engine.protos_dino_rect.T
-            sims_rect = engine.w_bio * sb_sim + (1.0 - engine.w_bio) * sd_sim + engine.alpha_bilinear * (sb_sim * sd_sim)
+            w_bio = float(engine.w_bio if engine.w_bio is not None else 0.65)
+            sims_rect = w_bio * sb_sim + (1.0 - w_bio) * sd_sim + engine.alpha_bilinear * (sb_sim * sd_sim)
             if g != 0.0:
                 sims_rect = sims_rect + g * ((D / (D - 1.0)) * (sims_rect ** 2) - (1.0 / (D - 1.0)))
             sims_m = sims_rect.copy()
@@ -173,7 +174,8 @@ def run_comprehensive_radical_benchmark() -> Dict[str, Any]:
             qdc, _ = center_and_normalize(qd)
             sb_sim = qbc @ engine.protos_bio_rect.T
             sd_sim = qdc @ engine.protos_dino_rect.T
-            s_centroid = engine.w_bio * sb_sim + (1.0 - engine.w_bio) * sd_sim + engine.alpha_bilinear * (sb_sim * sd_sim)
+            w_bio = float(engine.w_bio if engine.w_bio is not None else 0.65)
+            s_centroid = w_bio * sb_sim + (1.0 - w_bio) * sd_sim + engine.alpha_bilinear * (sb_sim * sd_sim)
             
             s_nn_b = np.zeros((n_q, n_classes), dtype=np.float32)
             s_nn_d = np.zeros((n_q, n_classes), dtype=np.float32)
@@ -181,7 +183,7 @@ def run_comprehensive_radical_benchmark() -> Dict[str, Any]:
                 idx = np.where(sup_y == c)[0]
                 s_nn_b[:, c] = np.max(qbc @ sbc[idx].T, axis=-1)
                 s_nn_d[:, c] = np.max(qdc @ sdc[idx].T, axis=-1)
-            s_topo = engine.w_bio * s_nn_b + (1.0 - engine.w_bio) * s_nn_d + engine.alpha_bilinear * (s_nn_b * s_nn_d)
+            s_topo = w_bio * s_nn_b + (1.0 - w_bio) * s_nn_d + engine.alpha_bilinear * (s_nn_b * s_nn_d)
             
             sims_rect = (1.0 - lam) * s_centroid + lam * s_topo
             sims_m = sims_rect.copy()
@@ -218,7 +220,8 @@ def run_comprehensive_radical_benchmark() -> Dict[str, Any]:
             qdc, _ = center_and_normalize(qd)
             sb_sim = qbc @ engine.protos_bio_rect.T
             sd_sim = qdc @ engine.protos_dino_rect.T
-            sims_rect = engine.w_bio * sb_sim + (1.0 - engine.w_bio) * sd_sim + engine.alpha_bilinear * (sb_sim * sd_sim)
+            w_bio = float(engine.w_bio if engine.w_bio is not None else 0.65)
+            sims_rect = w_bio * sb_sim + (1.0 - w_bio) * sd_sim + engine.alpha_bilinear * (sb_sim * sd_sim)
             sims_m = sims_rect.copy()
             if engine.penalized_indices:
                 sims_m[:, engine.penalized_indices] -= engine.margin_penalty

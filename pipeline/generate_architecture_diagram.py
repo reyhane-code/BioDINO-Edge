@@ -258,7 +258,7 @@ def create_architecture_diagram():
               title="DINOv2 Small (INT8)",
               items=[
                   (r"$\mathbf{f}_{\mathrm{dino}} \in \mathbb{R}^{384}$ (Patch 14)", "#047857", 6.9, True),
-                  ("Latency: 45.95 ms on CPU", "#334155", 6.7, False),
+                  ("Latency: 43.10 ms on CPU", "#334155", 6.7, False),
                   ("Captures Fine Lesion Edges", "#334155", 6.4, False)
               ], title_color="#047857")
 
@@ -302,7 +302,7 @@ def create_architecture_diagram():
               title="BioCLIP ViT-B (INT8)",
               items=[
                   (r"$\mathbf{f}_{\mathrm{bio}} \in \mathbb{R}^{512}$ (ViT-B/16)", "#6D28D9", 6.9, True),
-                  ("Add-On Latency: +82.80 ms", "#334155", 6.5, False),
+                  ("Add-On Latency: +82.12 ms", "#334155", 6.5, False),
                   ("Taxonomy Priors (TreeOfLife-10M)", "#334155", 6.5, False)
               ], title_color="#6D28D9")
 
@@ -322,7 +322,7 @@ def create_architecture_diagram():
               items=[
                   (r"$\mathbf{p}_{\mathrm{blend}} = 0.75\mathbf{p}_{\mathrm{split}} + 0.25\mathbf{p}_{\mathrm{text}}$", "#0284C7", 6.5, True),
                   (r"Applies $\beta_h = 0.70$ Healthy Cost", "#0369A1", 6.4, True),
-                  ("Tier-2 Total: 128.75 ms (7.8 FPS)", "#0F172A", 6.3, False)
+                  ("Tier-2 Total: 125.22 ms (8.0 FPS)", "#0F172A", 6.3, False)
               ], title_color="#0369A1", title_fs=8.0)
 
     draw_arrow(56.8, 20.5, 58.0, 20.5, color="#0284C7", lw=1.4)
@@ -390,7 +390,7 @@ def create_architecture_diagram():
 
     # Card 5.3: Closed-Form Update
     draw_card(58.0, 2.2, 13.6, 6.8, "#FFFFFF", "#10B981",
-              title=r"Closed-Form Update ($\approx$0.34 s)",
+              title=r"Closed-Form Update ($\approx$0.14 s)",
               items=[
                   (r"Re-solves $(\mathbf{A}_m^{\mathrm{trans}}, \mathbf{b}_m^{\mathrm{trans}})$", "#047857", 6.8, True),
                   ("Zero Gradient Retraining on CPU", "#334155", 6.5, False)
@@ -427,9 +427,9 @@ def create_architecture_diagram():
     draw_card(79.4, 32.2, 18.0, 9.0, "#FFFFFF", "#059669",
               title="Immediate Live Diagnosis",
               items=[
-                  ("Fast-Exit (Tier-1): 45.95 ms (21.8 FPS)", "#047857", 6.8, True),
-                  ("Deep-Path (Tier-2): 128.75 ms (7.8 FPS)", "#0284C7", 6.8, True),
-                  ("Blended Stream: 88.12 ms (11.3 FPS)", "#334155", 6.6, True)
+                  ("Fast-Exit (Tier-1): 43.10 ms (23.2 FPS)", "#047857", 6.8, True),
+                  ("Deep-Path (Tier-2): 125.22 ms (8.0 FPS)", "#0284C7", 6.8, True),
+                  ("Blended Stream: 84.92 ms (11.8 FPS)", "#334155", 6.6, True)
               ], title_color="#047857")
 
     # Wire 6: Fast-Exit
@@ -456,7 +456,7 @@ def create_architecture_diagram():
     # Wire 8: Updated Hyperplanes from Recalibration cleanly routed orthogonally (90-degree) into Session Log
     draw_orthogonal_arrow([(71.6, 5.6), (77.0, 5.6), (77.0, 23.6), (79.4, 23.6)],
                           color="#059669", lw=1.5,
-                          label="Updated " + r"$(\mathbf{A}_m^{\mathrm{trans}}, \mathbf{b}_m^{\mathrm{trans}})$" + "\n" + r"($\approx$0.34 s)",
+                          label="Updated " + r"$(\mathbf{A}_m^{\mathrm{trans}}, \mathbf{b}_m^{\mathrm{trans}})$" + "\n" + r"($\approx$0.14 s)",
                           label_seg=1, label_pos=0.5,
                           label_color="#047857", label_bg="#ECFDF5", label_fs=6.3)
 
@@ -466,7 +466,7 @@ def create_architecture_diagram():
               items=[
                   ("PlantVillage (30-Ep): 96.72% (FNR 0.65%)", "#A7F3D0", 6.5, True),
                   ("PlantDoc (5-Way): 84.13% (FNR 0.92%)", "#FFFFFF", 6.5, True),
-                  ("Fast-Exit Rate: 49.1% (PlantVillage)", "#E2E8F0", 6.4, False),
+                  ("Fast-Exit Rate: 49.07% (PlantVillage)", "#E2E8F0", 6.4, False),
                   (r"APK: $\approx$22.8 MB | 100% Offline ARM64", "#6EE7B7", 6.6, True)
               ], title_color="#A7F3D0", title_fs=8.3)
 

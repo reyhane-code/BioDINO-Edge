@@ -27,6 +27,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -134,7 +135,7 @@ def score_full(sup_bio, sup_dino, sup_y, q_bio, q_dino, n_classes, text_protos,
     pred_blend = blend_prob.argmax(-1).numpy()
 
     # Fisher ensembles on 896/512/384
-    out = {}
+    out: Dict[str, Any] = {}
     for tag, W, b, s_space, q_space in (
         ("896", W896, b896, s_joint, q_joint_t),
         ("512", W512, b512, s_bio, q_bio_t),
@@ -253,7 +254,7 @@ def main():
         res = score_full(sb, sd, sy, all_bio[qry_idx], all_dino[qry_idx], n_classes, text_protos)
         qy = all_y[qry_idx]
 
-        row = {"ep": ep}
+        row: Dict[str, Any] = {"ep": ep}
         for key, pred in (
             ("tier1", res["pred1"]),
             ("dino_only", res["pred1"]),

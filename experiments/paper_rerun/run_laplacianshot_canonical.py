@@ -17,6 +17,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import torch
@@ -94,7 +95,7 @@ def main():
     ou = np.array([e["our_acc"] for e in ep11])
     d = ou - la
     t, p = stats.ttest_rel(ou, la)
-    out = {"date": DATE, "lambda": LAM, "lambda_sweep_disjoint": sweep,
+    out: Dict[str, Any] = {"date": DATE, "lambda": LAM, "lambda_sweep_disjoint": sweep,
            "implementation": "binary-assignment majorise-minimise (Ziko et al. ICML 2020)",
            "regime_11class_5shot": {
                "episodes": N_EP_11,
