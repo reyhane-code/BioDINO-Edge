@@ -201,7 +201,7 @@ def create_architecture_diagram():
     draw_card(2.4, 22.4, 18.4, 5.5, "#F0F9FF", "#0284C7",
               title=r"Predefined Class Prompts (Offline)",
               items=[
-                  (r"Fixed Ensemble: $M=3$ Templates / Class", "#0369A1", 6.8, True),
+                  (r"Fixed Ensemble: $R=3$ Templates / Class", "#0369A1", 6.8, True),
                   (r"Taxonomic Botany: Host + Pathogen Etiology", "#334155", 6.5, False),
                   (r"BioCLIP Text $\phi_{\mathrm{bio}} \to \mathbf{P}_{\mathrm{text}}^{(c)}$ (Cached)", "#0F172A", 6.6, True)
               ], title_color="#0369A1", title_fs=8.0)
@@ -481,7 +481,7 @@ def create_architecture_diagram():
         plt.savefig(png_path, format='png', bbox_inches='tight', pad_inches=0.03, dpi=300)
     plt.close()
 
-    if WEB_FIG_DIR.exists():
+    if png_path is not None and WEB_FIG_DIR.exists():
         shutil.copy2(png_path, WEB_FIG_DIR / "fig_architecture.png")
 
     print(f"[SUCCESS] Saved publication-grade {pdf_path} and {png_path}!")
